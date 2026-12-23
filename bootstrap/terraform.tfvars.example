@@ -1,0 +1,3 @@
+hcp_organization = "your-hcp-org"
+github_repo      = "your-github-user/northwind-platform"
+alert_email      = "you@example.com"
