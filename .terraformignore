@@ -1,0 +1,10 @@
+# What NOT to upload to HCP Terraform for remote runs
+.git/
+**/.terraform/
+*.tfvars
+*.tfplan
+*.zip
+*.bak
+logs/
+data/
+out/

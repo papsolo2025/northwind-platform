@@ -1,0 +1,130 @@
+data "aws_caller_identity" "current" {}
+
+locals {
+  # Bucket names must be globally unique, so add the account ID.
+  prefix = "finops-dp-${data.aws_caller_identity.current.account_id}"
+
+  buckets = {
+    raw            = "${local.prefix}-raw"            # exports land here unchanged
+    curated        = "${local.prefix}-curated"        # clean Parquet tables
+    athena_results = "${local.prefix}-athena-results" # query output
+  }
+}
+
+# ---------------------------------------------------------------------------
+# 1. Budget alert (create this first so nothing surprises you)
+# ---------------------------------------------------------------------------
+resource "aws_budgets_budget" "project" {
+  name         = "finops-data-platform-monthly"
+  budget_type  = "COST"
+  limit_amount = tostring(var.monthly_budget_usd)
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  # Alert when actual spend passes 50% and 100%, and when the forecast passes 100%.
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 50
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [var.budget_email]
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [var.budget_email]
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "FORECASTED"
+    subscriber_email_addresses = [var.budget_email]
+  }
+}
+
+# ---------------------------------------------------------------------------
+# 2. S3 buckets: raw, curated, athena-results
+# ---------------------------------------------------------------------------
+resource "aws_s3_bucket" "this" {
+  for_each = local.buckets
+  bucket   = each.value
+
+  # Learning project: allow `terraform destroy` to remove buckets with data in them.
+  force_destroy = true
+}
+
+resource "aws_s3_bucket_public_access_block" "this" {
+  for_each = aws_s3_bucket.this
+  bucket   = each.value.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
+  for_each = aws_s3_bucket.this
+  bucket   = each.value.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+# Query results are throwaway: delete them after 7 days (storage cost guardrail).
+resource "aws_s3_bucket_lifecycle_configuration" "athena_results" {
+  bucket = aws_s3_bucket.this["athena_results"].id
+
+  rule {
+    id     = "expire-query-results"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = 7
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
+# ---------------------------------------------------------------------------
+# 3. Glue Data Catalog database + Athena workgroup
+# ---------------------------------------------------------------------------
+resource "aws_glue_catalog_database" "finops" {
+  name        = "finops"
+  description = "FOCUS cost data: raw and curated tables."
+}
+
+resource "aws_athena_workgroup" "finops" {
+  name          = "finops"
+  force_destroy = true
+
+  configuration {
+    # Users can't override these settings (enforced guardrail).
+    enforce_workgroup_configuration    = true
+    publish_cloudwatch_metrics_enabled = true
+
+    # Cancel any query that would scan more than this (cost guardrail).
+    bytes_scanned_cutoff_per_query = var.athena_scan_limit_mb * 1024 * 1024
+
+    result_configuration {
+      output_location = "s3://${aws_s3_bucket.this["athena_results"].bucket}/results/"
+
+      encryption_configuration {
+        encryption_option = "SSE_S3"
+      }
+    }
+  }
+}
