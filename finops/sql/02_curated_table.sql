@@ -3,6 +3,8 @@
 -- and write the result as Parquet, partitioned by provider.
 -- Parquet is columnar and compressed, so queries scan far less data (cheaper and faster).
 -- Replace YOUR_CURATED_BUCKET with the curated_bucket value from `terraform output`.
+-- Run this in the finops-etl workgroup. The finops workgroup enforces its own output
+-- location and rejects external_location (it fails with "centralized output location").
 
 CREATE TABLE finops.focus_curated
 WITH (
