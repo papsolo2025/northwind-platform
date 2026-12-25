@@ -128,3 +128,31 @@ resource "aws_athena_workgroup" "finops" {
     }
   }
 }
+
+
+# A second workgroup, for PIPELINE (ETL) jobs that must choose where their data is written,
+# such as the CTAS that builds the curated table.
+# The "finops" workgroup stays enforced for people's ad-hoc queries.
+resource "aws_athena_workgroup" "finops_etl" {
+  name          = "finops-etl"
+  force_destroy = true
+
+  configuration {
+    # NOT enforced: a query may set its own output location (external_location).
+    enforce_workgroup_configuration    = false
+    publish_cloudwatch_metrics_enabled = true # pipeline cost visible separately
+
+    # The cost guardrail stays: this limit applies to every query in the workgroup.
+    bytes_scanned_cutoff_per_query = var.athena_scan_limit_mb * 1024 * 1024
+
+    # Default place for query results and logs, kept apart from people's results.
+    # It's inside the athena-results bucket, so the 7-day clean-up still applies.
+    result_configuration {
+      output_location = "s3://${aws_s3_bucket.this["athena_results"].bucket}/etl-results/"
+
+      encryption_configuration {
+        encryption_option = "SSE_S3"
+      }
+    }
+  }
+}
