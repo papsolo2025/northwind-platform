@@ -4,10 +4,34 @@ locals {
   # Bucket names must be globally unique, so add the account ID.
   prefix = "finops-dp-${data.aws_caller_identity.current.account_id}"
 
+  # One entry per bucket: the secure-bucket module builds each one.
   buckets = {
-    raw            = "${local.prefix}-raw"            # exports land here unchanged
-    curated        = "${local.prefix}-curated"        # clean Parquet tables
-    athena_results = "${local.prefix}-athena-results" # query output
+    # Exports land here unchanged: the source of truth, so keep old versions for 30 days.
+    raw = {
+      name                               = "${local.prefix}-raw"
+      versioning_enabled                 = true
+      expiration_days                    = null
+      noncurrent_version_expiration_days = 30
+      lifecycle_rule_id                  = "expire-old-versions"
+    }
+
+    # Clean Parquet tables: rebuildable from raw, so no versioning or expiry.
+    curated = {
+      name                               = "${local.prefix}-curated"
+      versioning_enabled                 = false
+      expiration_days                    = null
+      noncurrent_version_expiration_days = null
+      lifecycle_rule_id                  = null
+    }
+
+    # Query output is throwaway: delete it after 7 days (storage cost guardrail).
+    athena_results = {
+      name                               = "${local.prefix}-athena-results"
+      versioning_enabled                 = false
+      expiration_days                    = 7
+      noncurrent_version_expiration_days = null
+      lifecycle_rule_id                  = "expire-query-results"
+    }
   }
 }
 
@@ -48,26 +72,8 @@ resource "aws_budgets_budget" "project" {
 }
 
 # ---------------------------------------------------------------------------
-# 2. S3 buckets: raw, curated, athena-results
+# 2. KMS key + S3 buckets (raw, curated, athena-results)
 # ---------------------------------------------------------------------------
-resource "aws_s3_bucket" "this" {
-  for_each = local.buckets
-  bucket   = each.value
-
-  # Learning project: allow `terraform destroy` to remove buckets with data in them.
-  force_destroy = true
-}
-
-resource "aws_s3_bucket_public_access_block" "this" {
-  for_each = aws_s3_bucket.this
-  bucket   = each.value.id
-
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
 # Customer-managed KMS key for the FinOps data: billing data is sensitive, so we
 # control who can decrypt it (key policy), rotate it, and see every use in CloudTrail.
 resource "aws_kms_key" "finops_data" {
@@ -85,80 +91,23 @@ resource "aws_kms_alias" "finops_data" {
   target_key_id = aws_kms_key.finops_data.key_id
 }
 
-resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
-  for_each = aws_s3_bucket.this
-  bucket   = each.value.id
+# Every bucket comes from the secure-bucket module: public access blocked and
+# KMS encryption are built in; versioning and expiry are set per bucket above.
+# moved.tf maps the old resource addresses to these, so nothing is recreated.
+module "bucket" {
+  for_each = local.buckets
+  source   = "../../modules/secure-bucket"
 
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm     = "aws:kms"
-      kms_master_key_id = aws_kms_key.finops_data.arn
-    }
+  name        = each.value.name
+  kms_key_arn = aws_kms_key.finops_data.arn
 
-    # S3 Bucket Keys: S3 reuses a short-lived data key instead of calling KMS
-    # for every object, which cuts KMS request charges sharply.
-    bucket_key_enabled = true
-  }
-}
+  # Learning project: allow `terraform destroy` to remove buckets with data in them.
+  force_destroy = true
 
-# Query results are throwaway: delete them after 7 days (storage cost guardrail).
-resource "aws_s3_bucket_lifecycle_configuration" "athena_results" {
-  bucket = aws_s3_bucket.this["athena_results"].id
-
-  rule {
-    id     = "expire-query-results"
-    status = "Enabled"
-
-    filter {}
-
-    expiration {
-      days = 7
-    }
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 1
-    }
-  }
-}
-
-# The raw bucket is the source of truth (the original billing exports), and nothing
-# can rebuild it, so keep previous versions if a file is overwritten or deleted.
-# Only raw: curated can be rebuilt from raw, and athena-results is temporary.
-resource "aws_s3_bucket_versioning" "raw" {
-  bucket = aws_s3_bucket.this["raw"].id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-# Keep the safety net, but cap its cost: old versions are deleted after 30 days.
-resource "aws_s3_bucket_lifecycle_configuration" "raw" {
-  bucket = aws_s3_bucket.this["raw"].id
-
-  # Versioning must be on before rules about old (noncurrent) versions apply.
-  depends_on = [aws_s3_bucket_versioning.raw]
-
-  rule {
-    id     = "expire-old-versions"
-    status = "Enabled"
-
-    filter {}
-
-    # Delete a version 30 days after it stops being the current one.
-    noncurrent_version_expiration {
-      noncurrent_days = 30
-    }
-
-    # Remove "deleted" markers once no versions are left behind them.
-    expiration {
-      expired_object_delete_marker = true
-    }
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 1
-    }
-  }
+  versioning_enabled                 = each.value.versioning_enabled
+  expiration_days                    = each.value.expiration_days
+  noncurrent_version_expiration_days = each.value.noncurrent_version_expiration_days
+  lifecycle_rule_id                  = each.value.lifecycle_rule_id
 }
 
 # ---------------------------------------------------------------------------
@@ -182,7 +131,7 @@ resource "aws_athena_workgroup" "finops" {
     bytes_scanned_cutoff_per_query = var.athena_scan_limit_mb * 1024 * 1024
 
     result_configuration {
-      output_location = "s3://${aws_s3_bucket.this["athena_results"].bucket}/results/"
+      output_location = "s3://${module.bucket["athena_results"].bucket}/results/"
 
       # Results are encrypted with the FinOps KMS key, like the buckets.
       encryption_configuration {
@@ -220,7 +169,7 @@ resource "aws_athena_workgroup" "finops_etl" {
     # Default place for query results and logs, kept apart from people's results.
     # It's inside the athena-results bucket, so the 7-day clean-up still applies.
     result_configuration {
-      output_location = "s3://${aws_s3_bucket.this["athena_results"].bucket}/etl-results/"
+      output_location = "s3://${module.bucket["athena_results"].bucket}/etl-results/"
 
       # Results are encrypted with the FinOps KMS key, like the buckets.
       encryption_configuration {
