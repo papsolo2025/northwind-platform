@@ -121,6 +121,46 @@ resource "aws_s3_bucket_lifecycle_configuration" "athena_results" {
   }
 }
 
+# The raw bucket is the source of truth (the original billing exports), and nothing
+# can rebuild it, so keep previous versions if a file is overwritten or deleted.
+# Only raw: curated can be rebuilt from raw, and athena-results is temporary.
+resource "aws_s3_bucket_versioning" "raw" {
+  bucket = aws_s3_bucket.this["raw"].id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+# Keep the safety net, but cap its cost: old versions are deleted after 30 days.
+resource "aws_s3_bucket_lifecycle_configuration" "raw" {
+  bucket = aws_s3_bucket.this["raw"].id
+
+  # Versioning must be on before rules about old (noncurrent) versions apply.
+  depends_on = [aws_s3_bucket_versioning.raw]
+
+  rule {
+    id     = "expire-old-versions"
+    status = "Enabled"
+
+    filter {}
+
+    # Delete a version 30 days after it stops being the current one.
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+
+    # Remove "deleted" markers once no versions are left behind them.
+    expiration {
+      expired_object_delete_marker = true
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+}
+
 # ---------------------------------------------------------------------------
 # 3. Glue Data Catalog database + Athena workgroup
 # ---------------------------------------------------------------------------
