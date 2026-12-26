@@ -68,14 +68,36 @@ resource "aws_s3_bucket_public_access_block" "this" {
   restrict_public_buckets = true
 }
 
+# Customer-managed KMS key for the FinOps data: billing data is sensitive, so we
+# control who can decrypt it (key policy), rotate it, and see every use in CloudTrail.
+resource "aws_kms_key" "finops_data" {
+  description = "Encrypts FinOps data: raw, curated and Athena query results"
+
+  # New key material every year, automatically; old data stays readable.
+  enable_key_rotation = true
+
+  # Learning project: shortest wait if the key is ever scheduled for deletion.
+  deletion_window_in_days = 7
+}
+
+resource "aws_kms_alias" "finops_data" {
+  name          = "alias/finops-data"
+  target_key_id = aws_kms_key.finops_data.key_id
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   for_each = aws_s3_bucket.this
   bucket   = each.value.id
 
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = "aws:kms"
+      kms_master_key_id = aws_kms_key.finops_data.arn
     }
+
+    # S3 Bucket Keys: S3 reuses a short-lived data key instead of calling KMS
+    # for every object, which cuts KMS request charges sharply.
+    bucket_key_enabled = true
   }
 }
 
@@ -122,8 +144,10 @@ resource "aws_athena_workgroup" "finops" {
     result_configuration {
       output_location = "s3://${aws_s3_bucket.this["athena_results"].bucket}/results/"
 
+      # Results are encrypted with the FinOps KMS key, like the buckets.
       encryption_configuration {
-        encryption_option = "SSE_S3"
+        encryption_option = "SSE_KMS"
+        kms_key_arn       = aws_kms_key.finops_data.arn
       }
     }
   }
@@ -133,6 +157,14 @@ resource "aws_athena_workgroup" "finops" {
 # A second workgroup, for PIPELINE (ETL) jobs that must choose where their data is written,
 # such as the CTAS that builds the curated table.
 # The "finops" workgroup stays enforced for people's ad-hoc queries.
+#
+# Accepted exception (reviewed 2026-12-25; review again by 2027-06-30):
+# Trivy AWS-0007 flags that this workgroup isn't enforced. That is deliberate:
+# the curated-table CTAS must set its own output location (external_location),
+# which an enforced workgroup rejects. Compensating controls: results use the
+# FinOps KMS key, every bucket encrypts by default, the scan cap still applies,
+# and access will be limited to the pipeline role (Lab 11).
+#trivy:ignore:AWS-0007:exp:2027-06-30
 resource "aws_athena_workgroup" "finops_etl" {
   name          = "finops-etl"
   force_destroy = true
@@ -150,8 +182,10 @@ resource "aws_athena_workgroup" "finops_etl" {
     result_configuration {
       output_location = "s3://${aws_s3_bucket.this["athena_results"].bucket}/etl-results/"
 
+      # Results are encrypted with the FinOps KMS key, like the buckets.
       encryption_configuration {
-        encryption_option = "SSE_S3"
+        encryption_option = "SSE_KMS"
+        kms_key_arn       = aws_kms_key.finops_data.arn
       }
     }
   }

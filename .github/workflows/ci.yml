@@ -50,21 +50,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Report HIGH and CRITICAL, but don't fail on HIGH yet (triage first).
-      - name: report HIGH and CRITICAL
+      # Report MEDIUM, HIGH and CRITICAL so reviewers see them; never fails.
+      # Code owners decide on MEDIUM findings in review (fix, or record an exception).
+      - name: report MEDIUM, HIGH and CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: "0"
+      # Fail the check on HIGH or CRITICAL findings.
+      - name: fail on HIGH or CRITICAL
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: .
           severity: HIGH,CRITICAL
-          exit-code: "0"
-      # Fail the check only on CRITICAL findings.
-      - name: fail on CRITICAL
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: config
-          scan-ref: .
-          severity: CRITICAL
           exit-code: "1"
 
   secrets:
@@ -73,7 +74,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # full history, so old commits are scanned too
+          # Full history is needed so the commit range can be worked out.
+          # On a pull request, gitleaks scans only that PR's commits;
+          # on a push to main, only the pushed commits. A full-history
+          # baseline scan was run separately (14 commits, no leaks).
+          fetch-depth: 0
           persist-credentials: false
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
