@@ -83,3 +83,18 @@ def test_quality_check_fails_on_wrong_control(northwind_dir):
     control[first]["billed_cost"] *= 1.10      # pretend the invoice says 10% more
     results = run_checks(LocalRunner(str(northwind_dir)), control, synthetic=True)
     assert any(not ok for name, ok, _ in results if first in name)
+
+
+def test_quality_check_fails_on_missing_month(northwind_dir):
+    control = json.loads((northwind_dir / "control_totals.json").read_text())
+    control["2026-12"] = {"rows": 10170, "billed_cost": 282000.0, "orders": 522839}  # the invoice has a month the data lacks
+    results = run_checks(LocalRunner(str(northwind_dir)), control, synthetic=True)
+    assert any(not ok for name, ok, detail in results if name == "every control month is in the data" and "2026-12" in detail)
+
+
+def test_quality_check_fails_on_row_count_mismatch(northwind_dir):
+    control = json.loads((northwind_dir / "control_totals.json").read_text())
+    first = sorted(control)[0]
+    control[first]["rows"] += 1                 # pretend one row went missing in the load
+    results = run_checks(LocalRunner(str(northwind_dir)), control, synthetic=True)
+    assert any(not ok for name, ok, _ in results if name == f"row count {first} matches control")

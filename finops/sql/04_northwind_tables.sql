@@ -1,4 +1,6 @@
--- Lab 2: Northwind raw and curated tables in Athena (run in the finops workgroup).
+-- Lab 2: Northwind raw and curated tables in Athena.
+-- Run the CREATE TABLE ... AS SELECT (northwind_curated) in the finops-etl workgroup: it sets its own
+-- external_location, which the enforced finops workgroup does not allow. The external tables can run in either.
 -- The curated columns match finops/common/curate.py exactly, so every later query runs
 -- unchanged in Athena and locally in DuckDB.
 -- Replace YOUR_RAW_BUCKET and YOUR_CURATED_BUCKET with the terraform outputs.

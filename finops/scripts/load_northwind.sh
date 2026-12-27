@@ -12,4 +12,4 @@ aws s3 cp data/northwind/vpc_flow_summary.csv "s3://${RAW_BUCKET}/lookups/vpc_fl
 aws s3 cp data/northwind/orders.csv           "s3://${RAW_BUCKET}/lookups/orders/orders.csv"
 aws s3 cp data/northwind/control_totals.json  "s3://${RAW_BUCKET}/control/control_totals.json"
 
-echo "Uploaded. Next: run finops/sql/04_northwind_tables.sql in Athena (workgroup finops)."
+echo "Uploaded. Next: run finops/sql/04_northwind_tables.sql in Athena (the CTAS in workgroup finops-etl)."

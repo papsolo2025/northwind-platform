@@ -35,7 +35,20 @@ def run_checks(runner, control: dict, synthetic: bool, today: date | None = None
         drift = abs(n - pn) / pn
         results.append((f"row count {m} within 20% of {pm}", drift <= ROW_DRIFT_LIMIT, f"{pn} -> {n} ({drift:.0%})"))
 
-    # 2. Billed totals reconcile with the control totals (in production: the invoice)
+    # 2. Every month in the control file is in the data (a whole missing month would otherwise pass,
+    #    because the other checks only look at months that are present)
+    present = {m for m, _, _ in months}
+    missing = sorted(set(control) - present)
+    results.append(("every control month is in the data", not missing,
+                    f"missing: {', '.join(missing)}" if missing else f"{len(control)} of {len(control)} months present"))
+
+    # 3. Row counts match the control exactly (catches duplicated or dropped rows)
+    for m, n, _ in months:
+        if m in control and "rows" in control[m]:
+            expected_rows = int(control[m]["rows"])
+            results.append((f"row count {m} matches control", n == expected_rows, f"{n} vs {expected_rows}"))
+
+    # 4. Billed totals reconcile with the control totals (in production: the invoice)
     for m, _, billed in months:
         if m in control:
             expected = control[m]["billed_cost"]
@@ -44,18 +57,18 @@ def run_checks(runner, control: dict, synthetic: bool, today: date | None = None
         else:
             results.append((f"billed total {m} matches control", False, "no control total for this month"))
 
-    # 3. Required fields are filled
+    # 5. Required fields are filled
     empty = int(runner.query("""
         SELECT COUNT(*) FROM northwind_curated
         WHERE service_name IS NULL OR service_name = '' OR provider_name IS NULL OR provider_name = ''""")[0][0])
     results.append(("no empty service or provider", empty == 0, f"{empty} empty rows"))
 
-    # 4. No negative usage cost (credits are a different charge category)
+    # 6. No negative usage cost (credits are a different charge category)
     negative = int(runner.query("""
         SELECT COUNT(*) FROM northwind_curated WHERE charge_category = 'Usage' AND effective_cost < 0""")[0][0])
     results.append(("no negative usage cost", negative == 0, f"{negative} rows"))
 
-    # 5. Freshness (skipped for synthetic data, which is historical by design)
+    # 7. Freshness (skipped for synthetic data, which is historical by design)
     if not synthetic:
         newest = runner.query("SELECT MAX(charge_date) FROM northwind_curated")[0][0]
         newest = date.fromisoformat(str(newest)[:10])
