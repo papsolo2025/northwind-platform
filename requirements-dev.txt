@@ -1,0 +1,8 @@
+# Lab 2: Python packages for the Northwind generator, quality gate and tests.
+# Each is pinned to a major version range, so a new major release can't break the labs unannounced.
+pandas>=2,<4
+numpy>=1.26,<3
+pyyaml>=6,<7
+duckdb>=1,<3
+boto3>=1.34,<2
+pytest>=8,<9
