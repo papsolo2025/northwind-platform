@@ -1,0 +1,55 @@
+# Northwind Retail: the illustrative case's numbers in one place.
+# Change a number here and the whole dataset follows. Same seed = identical files every run.
+seed: 42
+start_month: "2026-09"
+months: 3
+billing_account_id: "100000000001"
+
+spend:
+  first_month_usd: 250000      # $3.0M a year
+  monthly_growth: 0.04         # spend grows 4% a month ...
+orders:
+  first_month: 500000
+  monthly_growth: 0.015        # ... while orders grow 1.5%
+
+teams: [checkout, catalog, search, payments, mobile, data, platform, marketing]
+
+# Share of AWS spend by service. Azure (the acquired analytics team) is added on top.
+service_mix:
+  - { service: "Amazon Elastic Compute Cloud", category: "Compute", share: 0.38, usage_type: "BoxUsage" }
+  - { service: "Amazon Relational Database Service", category: "Databases", share: 0.12, usage_type: "InstanceUsage" }
+  - { service: "Amazon Simple Storage Service", category: "Storage", share: 0.10, usage_type: "TimedStorage" }
+  - { service: "Amazon Elastic Block Store", category: "Storage", share: 0.07, usage_type: "VolumeUsage" }
+  - { service: "Amazon CloudWatch", category: "Management and Governance", share: 0.06, usage_type: "DataProcessing-Bytes" }
+  - { service: "AWS Data Transfer", category: "Networking", share: 0.05, usage_type: "DataTransfer-Out-Bytes" }
+  - { service: "Amazon Virtual Private Cloud", category: "Networking", share: 0.015, usage_type: "NatGateway-Bytes" }
+  - { service: "Elastic Load Balancing", category: "Networking", share: 0.03, usage_type: "LoadBalancerUsage" }
+  - { service: "Amazon CloudFront", category: "Networking", share: 0.03, usage_type: "DataTransfer-Out-Bytes" }
+  - { service: "Amazon Elastic Container Registry", category: "Storage", share: 0.01, usage_type: "TimedStorage" }
+  - { service: "Amazon EKS", category: "Compute", share: 0.01, usage_type: "AmazonEKS-Hours" }
+
+azure:
+  share_of_total: 0.10
+  subscriptions: [nw-analytics-prod, nw-analytics-dev, nw-analytics-shared]
+  services:
+    - { service: "Virtual Machines", category: "Compute", share: 0.5 }
+    - { service: "Azure SQL Database", category: "Databases", share: 0.3 }
+    - { service: "Storage", category: "Storage", share: 0.2 }
+
+# The gaps, planted as patterns (IDs from the Northwind gap register)
+gaps:
+  G01_tagged_share: 0.45          # share of usage cost carrying an owner tag
+  G04_commitment_coverage: 0.0    # no Savings Plans or RIs: all compute on-demand
+  G10_nonprod_weekend_ratio: 1.0  # non-prod costs the same at weekends (nothing scheduled off)
+  G19_nat_destination_share:      # where NAT gateway bytes go (from VPC Flow Logs)
+    s3: 0.70
+    ecr: 0.10
+    internet: 0.20
+
+# A planted anomaly for Lab 5: one service in one account jumps for a few days
+spike:
+  account: checkout-prod
+  service: "Amazon Elastic Compute Cloud"
+  start: "2026-11-18"
+  days: 2
+  multiplier: 3.0
