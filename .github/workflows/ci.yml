@@ -1,4 +1,4 @@
-# Basic CI: formatting, validation, security scan and secret scan.
+# Basic CI: formatting, validation, security scan, secret scan and Python tests.
 # Runs on every pull request to main and every push (merge) to main.
 # Needs no cloud credentials.
 # Every action is pinned to a full commit SHA (version in the comment):
@@ -95,3 +95,27 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Python tests and the data quality gate (Lab 2). Runs in the same base image
+  # as the dev container, so CI and Codespaces use the same Python. No extra
+  # third-party action is needed: the image already has Python and pip.
+  tests:
+    name: pytest
+    runs-on: ubuntu-latest
+    container: python:3.12-bookworm
+    env:
+      PIP_ROOT_USER_ACTION: ignore # the container runs as root; silence pip's warning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install dependencies
+        run: pip install --no-cache-dir -r requirements-dev.txt
+      - name: pytest
+        run: pytest
+      # The tests call the gate as a function; this runs it as a program, so a
+      # non-zero exit code (any FAIL) fails the job, as it would stop a pipeline.
+      - name: quality gate on freshly generated data
+        run: |
+          python finops/generator/generate_northwind.py --out /tmp/northwind
+          python finops/quality/check_quality.py --local /tmp/northwind
