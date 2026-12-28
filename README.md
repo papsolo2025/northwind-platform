@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/papsolo2025/northwind-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/papsolo2025/northwind-platform/actions/workflows/ci.yml)
 
-A FinOps platform on AWS that takes cloud billing data in FOCUS, the open standard for cloud cost data, checks it against the invoice, and turns it into specific savings, each with a dollar value attached.
+A FinOps platform on AWS that brings AWS and Azure billing data together in FOCUS, the open standard for cloud cost data, checks it against the invoice, and turns it into specific savings, each with a dollar value attached.
 
 Most companies can see their cloud bill growing, but can't say why, who owns the cost, or whether the numbers are even right. This project shows how I solve that, with infrastructure as code, automated data checks and safe delivery.
 
 ## Key results
 
-Run against the bill of Northwind Retail, an illustrative company spending about $3 million a year on the cloud:
+Run against the bill of Northwind Retail, an illustrative company spending about $3 million a year across 30 AWS accounts and three Azure subscriptions it took on through an acquisition:
 
 | Finding | Value |
 | --- | --- |
@@ -18,6 +18,7 @@ Run against the bill of Northwind Retail, an illustrative company spending about
 | Non-production weekend cost vs weekdays | 100% (production drops to about 85%) |
 | Cost per 1,000 orders | $500 to $527 in two months |
 | Cost spikes flagged | 1 of 1 planted, no false alarms |
+| AWS and Azure | Both clouds in one FOCUS format, compared side by side |
 
 Every figure is produced in Amazon Athena on the curated data, and matches the tested local version exactly ([results](docs/results/v0.1.0.md)). Northwind is modelled on a typical mid-sized e-commerce business, so these figures are modelled. The platform is real: everything here runs in my own AWS account.
 
@@ -34,9 +35,9 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 
 ## Features
 
-- FOCUS-format cost data on S3, catalogued in Glue and queried with Athena
+- AWS and Azure cost data in one FOCUS format, on S3, catalogued in Glue and queried with Athena
 - A data quality gate that reconciles every month to the invoice and stops the pipeline on any gap or mismatch
-- One tested SQL query per cost finding, plus anomaly detection and an AWS and Azure comparison
+- One tested SQL query per cost finding, plus anomaly detection and a side-by-side comparison of the two clouds
 - Infrastructure in Terraform, run through HCP Terraform with OIDC, so no cloud keys are stored anywhere
 - A protected main branch with six required checks on every pull request
 - Every S3 bucket built from one secure module: private, encrypted with a customer-managed KMS key
