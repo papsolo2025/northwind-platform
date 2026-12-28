@@ -36,6 +36,8 @@ jobs:
         with:
           persist-credentials: false # don't leave the token in .git/config
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3 # same version as the dev container and HCP Terraform
       # Formatting is checked for the whole repo in the "fmt" job below.
       - name: init (no backend)
         run: terraform init -backend=false -input=false
@@ -52,6 +54,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3 # same version as the dev container and HCP Terraform
       - name: fmt (whole repo, recursive)
         run: terraform fmt -check -recursive
 

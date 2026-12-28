@@ -27,7 +27,7 @@ Every figure is produced in Amazon Athena on the curated data, and matches the t
 The platform is built to deliver four things, following the FinOps cycle of inform, optimise and operate:
 
 1. Every dollar owned. Policy as code and a cost estimate on every pull request catch untagged or oversized changes before they merge, taking the share of spend with an owner from 45% to over 90%.
-2. A leaner bill. Findings like those above, each with a dollar value, feed a programme to cut Northwind's cloud cost by about 30%, bringing the cost per 1,000 orders from $500 to about $300.
+2. A leaner bill, measured per order. Findings like those above, each with a dollar value, feed a programme to cut Northwind's cloud cost by about 30%. Success is measured in unit economics, not the total bill: cost per 1,000 orders from $500 to about $300, so a growing business can tell good growth in spend from waste.
 3. Problems caught in a day, not a month. Scheduled anomaly alerts and daily, weekly and monthly cost routines cut the time to spot a cost spike from about 30 days to under a day.
 4. Answers in minutes. An AI FinOps assistant, built as an MCP (Model Context Protocol) server, lets anyone ask a cost question in plain English and get an answer in minutes. It answers only from data the quality gate has checked, through read-only, tested tools.
 
@@ -38,6 +38,8 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - AWS and Azure cost data in one FOCUS format, on S3, catalogued in Glue and queried with Athena
 - A data quality gate that reconciles every month to the invoice and stops the pipeline on any gap or mismatch
 - One tested SQL query per cost finding, plus anomaly detection and a side-by-side comparison of the two clouds
+- Unit economics: cloud cost per 1,000 orders each month, set against order growth (spend grew 8.5% while orders grew 3.0%)
+- An AI FinOps assistant, built as an MCP server, that answers cost questions only from checked data, with its SQL attached to every answer
 - Infrastructure in Terraform, run through HCP Terraform with OIDC, so no cloud keys are stored anywhere
 - A protected main branch with six required checks on every pull request
 - Every S3 bucket built from one secure module: private, encrypted with a customer-managed KMS key
@@ -45,14 +47,15 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 ## Architecture
 
 ```mermaid
-flowchart LR
-    A[FOCUS billing data] --> B[S3 raw bucket<br/>versioned, KMS]
+flowchart TD
+    A[FOCUS billing data<br/>AWS and Azure] --> B[S3 raw bucket<br/>versioned, KMS]
     B --> C[Glue Data Catalog]
     C --> D[Athena CTAS]
     D --> E[S3 curated bucket<br/>Parquet by month]
     E --> F{Quality gate<br/>reconcile to invoice}
-    F -- pass --> G[Athena queries<br/>findings and anomalies]
-    F -- fail --> H[Pipeline stops]
+    F -- pass --> G[Athena queries<br/>findings, anomalies, unit cost]
+    F -- fail --> H[Pipeline stops,<br/>assistant refuses]
+    G --> I[AI FinOps assistant<br/>MCP server, read-only tools]
 ```
 
 ## How it works
