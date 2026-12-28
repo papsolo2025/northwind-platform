@@ -23,10 +23,13 @@ from mcp.server import MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
 
+from finops.assistant.query_guard import QueryRejected  # noqa: E402
 from finops.assistant.tools import DataNotTrusted, FinOpsTools  # noqa: E402
 
 INSTRUCTIONS = """You answer cloud cost questions for Northwind, using these tools only.
+- Use a fixed tool when one fits. For other questions, call describe_data, then run_query.
 - Never guess or work out a figure yourself: quote the numbers the tools return.
+- With run_query, show the SQL you ran alongside the answer.
 - Each result includes the SQL and its source file, so say where a number came from when asked.
 - If a tool says the data failed its quality checks, say so and give no figures.
 - Savings are estimates to validate with the owning team, not results.
@@ -38,10 +41,10 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempot
 def build_server(tools: FinOpsTools) -> MCPServer:
     mcp = MCPServer("northwind-finops", instructions=INSTRUCTIONS, version="0.2.0")
 
-    def guarded(fn):
+    def guarded(fn, *args):
         try:
-            return fn()
-        except DataNotTrusted as exc:
+            return fn(*args)
+        except (DataNotTrusted, QueryRejected) as exc:
             raise ToolError(str(exc)) from exc
 
     @mcp.tool(annotations=READ_ONLY)
@@ -85,6 +88,20 @@ def build_server(tools: FinOpsTools) -> MCPServer:
     def cost_anomalies() -> dict:
         """Daily cost spikes: days more than 30% and $300 above the account and service's 28-day average."""
         return guarded(tools.cost_anomalies)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def describe_data() -> dict:
+        """Tables and columns available to run_query, what each column means, and tips. Call this
+        before writing a query."""
+        return tools.describe_data()
+
+    @mcp.tool(annotations=READ_ONLY)
+    def run_query(sql: str) -> dict:
+        """Answer a question the other tools don't cover with one read-only SQL query.
+        Rules: a single SELECT (or WITH ... SELECT); only northwind_curated, orders and
+        vpc_flow_summary; at most 200 rows returned; in AWS the query may scan at most 1 GB.
+        Portable SQL that runs in both Athena (Trino) and DuckDB."""
+        return guarded(tools.run_query, sql)
 
     return mcp
 

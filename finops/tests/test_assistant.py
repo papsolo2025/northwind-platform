@@ -12,6 +12,7 @@ from finops.common.athena import LocalRunner
 TOOL_NAMES = {
     "data_quality", "monthly_spend", "cost_by_team", "spend_by_cloud",
     "unit_cost", "tag_coverage", "savings_opportunities", "cost_anomalies",
+    "describe_data", "run_query",
 }
 
 
@@ -36,7 +37,7 @@ def test_gate_passes_on_good_data(tools):
 
 
 def test_every_answer_shows_its_sql_and_source(tools):
-    for name in TOOL_NAMES - {"data_quality"}:
+    for name in TOOL_NAMES - {"data_quality", "describe_data", "run_query"}:
         answer = getattr(tools, name)()
         assert answer["summary"] and answer["data_quality"] == "passed 11 of 11 checks"
         for result in answer["results"]:
@@ -96,3 +97,13 @@ def test_server_answers_and_refuses_over_mcp(tools, broken_tools):
     assert not good.is_error and "owner tag" in json.loads(good.content[0].text)["summary"]
     bad = asyncio.run(call(broken_tools, "tag_coverage"))
     assert bad.is_error and "quality checks" in bad.content[0].text
+
+
+def test_open_query_works_and_is_guarded_over_mcp(tools):
+    async def call(sql):
+        async with Client(build_server(tools)) as client:
+            return await client.call_tool("run_query", {"sql": sql})
+    good = asyncio.run(call("SELECT COUNT(*) AS n FROM orders"))
+    assert not good.is_error and json.loads(good.content[0].text)["results"][0]["rows"] == [{"n": 3}]
+    bad = asyncio.run(call("DROP TABLE orders"))
+    assert bad.is_error and "Only SELECT" in bad.content[0].text

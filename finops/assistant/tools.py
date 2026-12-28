@@ -15,6 +15,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from finops.assistant import schema
+from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
 from finops.quality.check_quality import run_checks
 
@@ -197,3 +199,25 @@ class FinOpsTools:
                 f"${row['cost']:,.0f} vs ${row['baseline']:,.0f} usual (+{row['pct_above']:.0f}%)"
                 for row in rows) + "."
         return self._answer("Were there any unusual cost spikes?", summary, [r])
+
+    def describe_data(self) -> dict:
+        """Tables, columns and tips for writing a query. No figures, so no gate needed."""
+        return {"tables": schema.TABLES, "tips": schema.TIPS, "max_rows": MAX_ROWS}
+
+    def run_query(self, sql: str) -> dict:
+        """Run one guarded, read-only SELECT for questions the fixed tools don't cover."""
+        self._require_trusted_data()
+        safe_sql = check_query(sql)  # raises QueryRejected and says which rule was broken
+        with self._lock:
+            columns, rows = self.runner.query_table(safe_sql)
+        result = {
+            "source": "run_query (written by the assistant, checked by query_guard.py)",
+            "sql": safe_sql,
+            "rows": [dict(zip(columns, (_plain(v) for v in row))) for row in rows[:MAX_ROWS]],
+        }
+        summary = f"{len(rows)} row(s) returned."
+        if len(rows) > MAX_ROWS:
+            summary = f"{len(rows)} rows returned; only the first {MAX_ROWS} are shown. Narrow the query."
+        answer = self._answer("Open question answered with a guarded SQL query.", summary, [result])
+        answer["truncated"] = len(rows) > MAX_ROWS
+        return answer

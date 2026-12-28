@@ -1,0 +1,118 @@
+# Evaluation questions for the FinOps assistant.
+#
+# Each entry is a question someone would ask, the tool that should answer it, and every figure we
+# expect in the answer. finops/tests/test_eval.py runs every entry against the generated Northwind
+# data, so a change that breaks an answer fails CI. The same list is the script for a demo with a
+# real AI client: ask the question, check it picks the same tool and gives the same answer.
+#
+# Each check has a path into the tool's answer (keys and list positions, counted from 0, separated
+# by dots) and one test: equals, contains, count (number of items in a list), or min and max.
+# A question passes only if all its checks pass, so the whole answer is tested, not one part.
+# Amounts use min and max a dollar or two apart, because Athena and DuckDB can round differently.
+
+- question: Can we trust the cost data right now?
+  tool: data_quality
+  checks:
+    - {path: passed, equals: true}
+    - {path: passed_checks, equals: 11}
+    - {path: total_checks, equals: 11}
+
+- question: How much did we spend each month, on each cloud?
+  tool: monthly_spend
+  checks:
+    - {path: results.0.rows, count: 6}
+    - {path: results.0.rows.0.billed_cost, min: 225068, max: 225070}   # 2026-09 AWS
+    - {path: results.0.rows.1.billed_cost, min: 25110, max: 25112}     # 2026-09 Azure
+    - {path: results.0.rows.4.billed_cost, min: 244519, max: 244521}   # 2026-11 AWS
+    - {path: results.0.rows.5.billed_cost, min: 27023, max: 27025}     # 2026-11 Azure
+    - {path: summary, contains: "+4.4%"}
+
+- question: Which team spends the most, and how much has no owner?
+  tool: cost_by_team
+  checks:
+    - {path: results.0.rows.0.owner, equals: untagged}
+    - {path: results.0.rows.0.effective_cost, min: 151984, max: 151986}
+    - {path: results.0.rows.1.owner, equals: data}
+    - {path: results.0.rows.1.effective_cost, min: 28468, max: 28470}
+
+- question: How does Azure compare with AWS this month?
+  tool: spend_by_cloud
+  checks:
+    - {path: summary, contains: "AWS $244,519"}
+    - {path: summary, contains: "Microsoft $27,024"}
+
+- question: Is our cost per order getting better or worse?
+  tool: unit_cost
+  checks:
+    - {path: results.0.rows, count: 3}
+    - {path: results.0.rows.0.cost_per_1000_orders, min: 500.35, max: 500.37}
+    - {path: results.0.rows.1.cost_per_1000_orders, min: 512.32, max: 512.34}
+    - {path: results.0.rows.2.cost_per_1000_orders, min: 527.15, max: 527.17}
+    - {path: summary, contains: "spend grew 8.5% and orders grew 3.0%"}
+
+- question: How much of our spend has an owner?
+  tool: tag_coverage
+  checks:
+    - {path: results.0.rows.0.pct_allocated, min: 45.2, max: 45.4}
+    - {path: results.1.rows.0.sub_account_name, equals: platform-prod}
+
+- question: Where can we save money?
+  tool: savings_opportunities
+  checks:
+    - {path: results.0.rows.0.pct_covered, equals: 0}
+    - {path: results.1.rows.0.est_monthly_saving_usd, min: 18557, max: 18559}
+    - {path: results.2.rows.0.weekend_to_weekday_ratio, equals: 1}      # nonprod never sleeps
+    - {path: results.2.rows.1.weekend_to_weekday_ratio, equals: 0.85}   # prod dips at weekends
+    - {path: results.3.rows.0.est_monthly_saving_usd, min: 15897, max: 15899}
+    - {path: results.4.rows.0.avoidable_usd, min: 2924, max: 2926}
+    - {path: summary, contains: "not results"}
+
+- question: Were there any cost spikes last month?
+  tool: cost_anomalies
+  checks:
+    - {path: results.0.rows, count: 2}
+    - {path: results.0.rows.0.charge_date, equals: "2026-11-18"}
+    - {path: results.0.rows.1.charge_date, equals: "2026-11-19"}
+    - {path: results.0.rows.0.sub_account_name, equals: checkout-prod}
+
+- question: Which service cost the most last month?
+  tool: run_query
+  sql: >
+    SELECT service_name, ROUND(SUM(effective_cost), 0) AS cost
+    FROM northwind_curated
+    WHERE charge_month = (SELECT MAX(charge_month) FROM northwind_curated)
+    GROUP BY service_name ORDER BY cost DESC LIMIT 1
+  checks:
+    - {path: results.0.rows.0.service_name, equals: Amazon Elastic Compute Cloud}
+    - {path: results.0.rows.0.cost, min: 106888, max: 106890}
+
+- question: What did Azure cost us in October?
+  tool: run_query
+  sql: >
+    SELECT ROUND(SUM(billed_cost), 0) AS azure_billed
+    FROM northwind_curated
+    WHERE provider_name = 'Microsoft' AND charge_month = '2026-10'
+  checks:
+    - {path: results.0.rows.0.azure_billed, min: 25968, max: 25970}
+
+- question: What share of last month's spend is production?
+  tool: run_query
+  sql: >
+    SELECT ROUND(100.0 * SUM(CASE WHEN environment = 'prod' THEN effective_cost ELSE 0 END)
+                 / SUM(effective_cost), 1) AS pct_prod
+    FROM northwind_curated
+    WHERE charge_month = (SELECT MAX(charge_month) FROM northwind_curated)
+  checks:
+    - {path: results.0.rows.0.pct_prod, min: 64.4, max: 64.6}
+
+- question: How many AWS accounts and Azure subscriptions do we have?
+  tool: run_query
+  sql: >
+    SELECT provider_name, COUNT(DISTINCT sub_account_name) AS accounts
+    FROM northwind_curated GROUP BY provider_name ORDER BY provider_name
+  checks:
+    - {path: results.0.rows, count: 2}
+    - {path: results.0.rows.0.provider_name, equals: AWS}
+    - {path: results.0.rows.0.accounts, equals: 30}
+    - {path: results.0.rows.1.provider_name, equals: Microsoft}
+    - {path: results.0.rows.1.accounts, equals: 3}
