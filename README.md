@@ -1,2 +1,155 @@
-# northwind-platform
-FinOps and platform engineering case project: cost data pipeline, AI FinOps agent, policy as code, GitOps.
+# Northwind Platform
+
+[![CI](https://github.com/papsolo2025/northwind-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/papsolo2025/northwind-platform/actions/workflows/ci.yml)
+
+A FinOps platform on AWS that takes cloud billing data in FOCUS, the open standard for cloud cost data, checks it against the invoice, and turns it into specific savings, each with a dollar value attached.
+
+Most companies can see their cloud bill growing, but can't say why, who owns the cost, or whether the numbers are even right. This project shows how I solve that, with infrastructure as code, automated data checks and safe delivery.
+
+## Key results
+
+Run against the bill of Northwind Retail, an illustrative company spending about $3 million a year on the cloud:
+
+| Finding | Value |
+| --- | --- |
+| Spend with no owning team | 54.7% |
+| Savings Plans coverage of compute | 0%, a gap worth about $18,600 a month |
+| Avoidable NAT gateway cost (traffic to S3) | about $2,900 a month |
+| Non-production weekend cost vs weekdays | 100% (production drops to about 85%) |
+| Cost per 1,000 orders | $500 to $527 in two months |
+| Cost spikes flagged | 1 of 1 planted, no false alarms |
+
+Northwind is modelled on a typical mid-sized e-commerce business, so these figures are modelled. The platform is real: everything here runs in my own AWS account.
+
+## Goals
+
+The platform is built to deliver four things, following the FinOps cycle of inform, optimise and operate:
+
+1. Every dollar owned. Policy as code and a cost estimate on every pull request catch untagged or oversized changes before they merge, taking the share of spend with an owner from 45% to over 90%.
+2. A leaner bill. Findings like those above, each with a dollar value, feed a programme to cut Northwind's cloud cost by about 30%, bringing the cost per 1,000 orders from $500 to about $300.
+3. Problems caught in a day, not a month. Scheduled anomaly alerts and daily, weekly and monthly cost routines cut the time to spot a cost spike from about 30 days to under a day.
+4. Answers in minutes. An AI FinOps assistant, built as an MCP (Model Context Protocol) server, lets anyone ask a cost question in plain English and get an answer in minutes. It answers only from data the quality gate has checked, through read-only, tested tools.
+
+The targets are modelled for Northwind; the Roadmap shows which parts are built.
+
+## Features
+
+- FOCUS-format cost data on S3, catalogued in Glue and queried with Athena
+- A data quality gate that reconciles every month to the invoice and stops the pipeline on any gap or mismatch
+- One tested SQL query per cost finding, plus anomaly detection and an AWS and Azure comparison
+- Infrastructure in Terraform, run through HCP Terraform with OIDC, so no cloud keys are stored anywhere
+- A protected main branch with six required checks on every pull request
+- Every S3 bucket built from one secure module: private, encrypted with a customer-managed KMS key
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[FOCUS billing data] --> B[S3 raw bucket<br/>versioned, KMS]
+    B --> C[Glue Data Catalog]
+    C --> D[Athena CTAS]
+    D --> E[S3 curated bucket<br/>Parquet by month]
+    E --> F{Quality gate<br/>reconcile to invoice}
+    F -- pass --> G[Athena queries<br/>findings and anomalies]
+    F -- fail --> H[Pipeline stops]
+```
+
+## How it works
+
+Each stage in plain terms, with the technical detail underneath.
+
+1. The bill comes in. A detailed daily cost record for every service in every account.
+
+   FOCUS columns from the FinOps Foundation, so AWS and Azure bills read the same way. A company would export this from AWS Data Exports; here, `finops/generator/` produces three months of Northwind data (about 31,000 rows, 17 core FOCUS columns plus one custom), identical on every run, with known problems built in so the analysis can be proven to find them. Lab 1 used the FinOps Foundation's public sample bill.
+
+2. The original is kept as it arrived. Like keeping the original copy of an invoice.
+
+   S3 raw bucket with versioning (old versions kept 30 days), KMS encryption with a customer-managed key, and all public access blocked.
+
+3. The data is catalogued. An index of what's in each file and where it lives.
+
+   AWS Glue Data Catalog tables describe the columns, format and location. Glue stores no data itself.
+
+4. The data is cleaned. Real dates, exact amounts, and every cost labelled with its team.
+
+   An Athena CREATE TABLE AS SELECT job writes typed, compressed Parquet, partitioned by month, to a curated bucket. In Lab 1 this cut one query's scan from 7.18 MB to about 25 KB, roughly 290 times less.
+
+5. The numbers are checked. Nothing reaches finance until it matches the invoice.
+
+   The quality gate runs 11 checks: every expected month present, row counts and totals matching the control totals, required fields filled in, and no negative usage cost. Any failure exits non-zero and stops the pipeline. Reviewing the first version, I found it would have passed a dataset with a whole month missing, so I added completeness and row-count checks, with tests that prove they fail on bad data.
+
+6. People ask questions. Answers in seconds, with limits so one query can't run up a bill.
+
+   Athena workgroups: a 1 GB scan limit per query with encrypted results for people, a separate one for pipeline jobs, and results deleted after 7 days.
+
+7. Findings turn into savings. Specific problems, each with a dollar value.
+
+   One SQL query per finding, each with a test that checks the expected answer.
+
+## Delivery and security
+
+- Main is protected: pull requests only, no direct or force pushes (including admins), and all review comments resolved before merging.
+- Six required checks on every pull request:
+  1. Terraform validate, one check per configuration (two checks)
+  2. Terraform fmt across the repository
+  3. Trivy IaC scan, failing on high and critical findings. It found four high findings, fixed with a customer-managed KMS key; one exception is accepted inline with a reason and an expiry date.
+  4. Gitleaks secret scan across every commit in the pull request
+  5. pytest and the data quality gate
+- No long-lived cloud keys: HCP Terraform authenticates to AWS with OIDC, and people sign in through IAM Identity Center.
+- GitHub Actions pinned to commit SHAs, because tags can be moved, as in the trivy-action supply-chain attack.
+- A guardrail policy denies expensive instance types, other regions and changes to cost controls, even for admins, and a monthly budget sends alerts.
+
+## Getting started
+
+The data checks run locally without an AWS account.
+
+Prerequisites: Python 3.12.
+
+```bash
+pip install -r requirements-dev.txt
+python finops/generator/generate_northwind.py     # writes data/northwind/
+python finops/quality/check_quality.py --local data/northwind
+pytest
+```
+
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 14 passed. The generator uses a fixed seed, so the data is identical on every machine.
+
+## Project structure
+
+```text
+.devcontainer/              Codespaces development environment
+.github/workflows/ci.yml    CI pipeline and required checks
+bootstrap/                  OIDC trust, roles, guardrails, HCP Terraform workspaces
+finops/terraform/           Data platform: buckets, KMS key, Glue, Athena, budget
+modules/secure-bucket/      Standard secure S3 bucket module
+finops/generator/           Northwind bill generator and settings
+finops/quality/             Data quality gate
+finops/sql/                 Table definitions, finding queries, reports
+finops/tests/               Tests
+```
+
+## Roadmap
+
+The project has two phases. Phase 1, the programme design, is complete: I mapped 28 gaps in Northwind's cost management across visibility, waste, commitments and governance, and planned a sprint-based programme to close them and cut cloud cost by about 30%. Those savings are projections for a modelled company, not results. Phase 2, this repository, builds the tools that programme needs.
+
+- [x] Lab 0: development environment, accounts, single sign-on, HCP Terraform with OIDC
+- [x] Lab 1: data platform on AWS (storage, encryption, catalogue, query engine), tested end to end
+- [x] Lab 1b: secure bucket module, existing buckets moved in with zero resources destroyed
+- [x] Lab 2, part 1: bill generator, quality gate, finding queries, anomaly check, cloud comparison, 14 tests in CI
+- [ ] Lab 2, part 2: Northwind data loaded and analysed in Athena, release v0.1.0
+- [ ] Lab 3: AI FinOps assistant, an MCP (Model Context Protocol) server with read-only, tested tools that answer only from checked data
+- [ ] Lab 4: policy as code on every Terraform plan
+- [ ] Lab 5: forecasting and scheduled anomaly alerts
+- [ ] Lab 11: automated daily, weekly and monthly cost routines
+
+## Design decisions
+
+This runs as a single-engineer environment, so a few settings differ from production. Each is deliberate:
+
+| Setting here | In production |
+| --- | --- |
+| `force_destroy` on, for clean teardown | Off, with a bucket policy denying deletion and Object Lock for compliance data |
+| One AWS account, one environment | Separate accounts with service control policies, promoted dev to staging to production (dev and staging planned for the final phase) |
+| No required approvals (sole engineer; GitHub doesn't allow approving your own) | At least one approval plus code owners |
+| Apply run manually after merge | The pipeline applies the reviewed plan, with an approval step for production |
+| Athena limit of 1 GB per query, sized to this dataset | Limits sized per team and workload |

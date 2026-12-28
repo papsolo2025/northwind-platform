@@ -3,7 +3,14 @@
 # and optional versioning and lifecycle rules.
 
 resource "aws_s3_bucket" "this" {
-  bucket        = var.name
+  # S3 bucket names are global across all AWS accounts, so callers pass a
+  # unique name (Northwind adds the account ID as a prefix).
+  bucket = var.name
+
+  # true lets `terraform destroy` delete the bucket even when it still holds
+  # objects, which deletes the data too, including old versions. Defaults to
+  # false; set true only for throwaway or non-production environments, never for
+  # production data.
   force_destroy = var.force_destroy
 }
 
