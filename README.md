@@ -19,7 +19,7 @@ Run against the bill of Northwind Retail, an illustrative company spending about
 | Cost per 1,000 orders | $500 to $527 in two months |
 | Cost spikes flagged | 1 of 1 planted, no false alarms |
 
-Northwind is modelled on a typical mid-sized e-commerce business, so these figures are modelled. The platform is real: everything here runs in my own AWS account.
+Every figure is produced in Amazon Athena on the curated data, and matches the tested local version exactly ([results](docs/results/v0.1.0.md)). Northwind is modelled on a typical mid-sized e-commerce business, so these figures are modelled. The platform is real: everything here runs in my own AWS account.
 
 ## Goals
 
@@ -112,7 +112,20 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 14 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 19 passed. The generator uses a fixed seed, so the data is identical on every machine.
+
+### Running it in AWS
+
+With the data platform deployed and an AWS SSO session (`aws sso login`), four commands load the bill, build the tables, check the data and run the analysis. The scripts read bucket names from Terraform outputs, so nothing account-specific is stored in the repository.
+
+```bash
+bash finops/scripts/load_northwind.sh
+python finops/scripts/run_athena_sql.py finops/sql/04_northwind_tables.sql --workgroup finops-etl --rebuild northwind_curated
+python finops/quality/check_quality.py --athena --control data/northwind/control_totals.json
+python finops/scripts/run_report.py --local data/northwind
+```
+
+Expected: the gate reports 11 passed in Athena, and the report shows all 11 finding queries giving the same answer in Athena and DuckDB.
 
 ## Project structure
 
@@ -125,7 +138,9 @@ modules/secure-bucket/      Standard secure S3 bucket module
 finops/generator/           Northwind bill generator and settings
 finops/quality/             Data quality gate
 finops/sql/                 Table definitions, finding queries, reports
+finops/scripts/             Loader, Athena runner and Athena vs DuckDB report
 finops/tests/               Tests
+docs/results/               Analysis results for each release
 ```
 
 ## Roadmap
@@ -136,7 +151,7 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
 - [x] Lab 1: data platform on AWS (storage, encryption, catalogue, query engine), tested end to end
 - [x] Lab 1b: secure bucket module, existing buckets moved in with zero resources destroyed
 - [x] Lab 2, part 1: bill generator, quality gate, finding queries, anomaly check, cloud comparison, 14 tests in CI
-- [ ] Lab 2, part 2: Northwind data loaded and analysed in Athena, release v0.1.0
+- [x] Lab 2, part 2: Northwind data loaded into AWS, quality gate passing in Athena, all 11 findings matching DuckDB, release v0.1.0
 - [ ] Lab 3: AI FinOps assistant, an MCP (Model Context Protocol) server with read-only, tested tools that answer only from checked data
 - [ ] Lab 4: policy as code on every Terraform plan
 - [ ] Lab 5: forecasting and scheduled anomaly alerts
