@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Terraform pinned to 1.17.3 in the dev container and in CI, matching HCP Terraform, so every plan and check runs on the same version.
+- Argo Rollouts plugin pinned to v1.11.0 in `post-create.sh`, like the other tools.
+- README: unit economics stated as a goal and a feature; the AI assistant added to the features; architecture diagram drawn top to bottom, ending at the assistant.
+
 ### Added
 
 - FinOps assistant (Lab 3, part 1): `finops/assistant/`, an MCP server built on the MCP Python SDK v2 with eight read-only tools. Each tool returns a summary, the rows, the SQL and its source file, and refuses to answer if the data quality gate fails.

@@ -15,8 +15,8 @@ curl -fsSL -o "$TMP/opa" https://github.com/open-policy-agent/opa/releases/downl
 sudo install "$TMP/opa" /usr/local/bin/opa
 curl -fsSL -o "$TMP/k6.tgz" https://github.com/grafana/k6/releases/download/v0.55.0/k6-v0.55.0-linux-amd64.tar.gz
 tar -xzf "$TMP/k6.tgz" -C "$TMP" && sudo install "$TMP"/k6-*/k6 /usr/local/bin/
-# Argo Rollouts kubectl plugin (Lab 12)
-curl -fsSL -o "$TMP/kubectl-argo-rollouts" https://github.com/argoproj/argo-rollouts/releases/latest/download/kubectl-argo-rollouts-linux-amd64
+# Argo Rollouts kubectl plugin (Lab 12), pinned like the other tools
+curl -fsSL -o "$TMP/kubectl-argo-rollouts" https://github.com/argoproj/argo-rollouts/releases/download/v1.11.0/kubectl-argo-rollouts-linux-amd64
 sudo install "$TMP/kubectl-argo-rollouts" /usr/local/bin/kubectl-argo-rollouts
 rm -rf "$TMP"
 
