@@ -2,6 +2,16 @@
 
 All notable changes to this project are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- FinOps assistant (Lab 3, part 1): `finops/assistant/`, an MCP server built on the MCP Python SDK v2 with eight read-only tools. Each tool returns a summary, the rows, the SQL and its source file, and refuses to answer if the data quality gate fails.
+- `finops/sql/07_assistant.sql`: monthly spend by cloud.
+- `query_table` on the Athena and DuckDB runners, returning column names with the rows.
+- 10 tests for the assistant, including a refusal when a billed total doesn't reconcile (29 in total).
+- `mcp>=2.4,<3` in `requirements-dev.txt`.
+
 ## [0.1.0] - 2026-12-28
 
 The first end-to-end version: Northwind's bill runs through the platform in AWS, is checked against the invoice, and produces the same findings as the tested local version.

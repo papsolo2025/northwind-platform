@@ -13,6 +13,10 @@ class AthenaRunner:
         self.database = database
 
     def query(self, sql: str, timeout_s: int = 120) -> list[tuple]:
+        return self.query_table(sql, timeout_s)[1]
+
+    def query_table(self, sql: str, timeout_s: int = 120) -> tuple[list[str], list[tuple]]:
+        """Return (column names, rows)."""
         qid = self.client.start_query_execution(
             QueryString=sql,
             WorkGroup=self.workgroup,
@@ -41,7 +45,7 @@ class AthenaRunner:
             token = page.get("NextToken")
             if not token:
                 break
-        return rows[1:]  # first row is the header
+        return list(rows[0]), rows[1:]  # first row is the header
 
 
 class LocalRunner:
@@ -53,6 +57,11 @@ class LocalRunner:
 
     def query(self, sql: str, timeout_s: int = 0) -> list[tuple]:
         return self.con.execute(sql).fetchall()
+
+    def query_table(self, sql: str, timeout_s: int = 0) -> tuple[list[str], list[tuple]]:
+        """Return (column names, rows)."""
+        cursor = self.con.execute(sql)
+        return [d[0] for d in cursor.description], cursor.fetchall()
 
 
 def named_sql(path: str, name: str) -> str:

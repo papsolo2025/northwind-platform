@@ -1,0 +1,199 @@
+"""The FinOps assistant's tools: fixed questions with tested answers.
+
+Each tool runs named queries from finops/sql, the same SQL that run_report.py checks in
+Athena and DuckDB, and returns the rows together with the SQL and where it came from, so
+anyone can check an answer.
+
+Before any figure is returned, the data quality gate must pass. If the gate fails, the tool
+refuses and says which check failed: the assistant never answers from data it can't trust.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from finops.common.athena import named_sql
+from finops.quality.check_quality import run_checks
+
+ROOT = Path(__file__).resolve().parents[2]
+GAPS = "finops/sql/gap_queries.sql"
+ANOMALY = "finops/sql/05_anomaly.sql"
+CLOUD = "finops/sql/06_cloud_compare.sql"
+ASSISTANT = "finops/sql/07_assistant.sql"
+
+GATE_TTL_S = 900  # rerun the quality gate at most every 15 minutes
+NOTE = "Northwind is an illustrative company, so these figures are modelled."
+
+
+class DataNotTrusted(Exception):
+    """Raised when the data quality gate fails: no figures are given."""
+
+
+def _plain(value):
+    """Turn engine values (Athena text, DuckDB Decimal or date) into JSON-friendly values."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    text = str(value)
+    try:
+        number = float(text)
+    except ValueError:
+        return text
+    return int(number) if number.is_integer() and "." not in text else number
+
+
+class FinOpsTools:
+    def __init__(self, runner, control: dict, synthetic: bool = True, gate_ttl_s: int = GATE_TTL_S):
+        self.runner = runner
+        self.control = control
+        self.synthetic = synthetic
+        self.gate_ttl_s = gate_ttl_s
+        self._gate: dict | None = None
+        self._gate_time = 0.0
+        self._lock = threading.Lock()  # one query at a time: a DuckDB connection isn't thread-safe
+
+    # ---------- plumbing ----------
+
+    def _query(self, path: str, name: str) -> dict:
+        sql = named_sql(str(ROOT / path), name)
+        with self._lock:
+            columns, rows = self.runner.query_table(sql)
+        return {
+            "source": f"{path}#{name}",
+            "sql": sql,
+            "rows": [dict(zip(columns, (_plain(v) for v in row))) for row in rows],
+        }
+
+    def _answer(self, question: str, summary: str, results: list[dict]) -> dict:
+        gate = self.data_quality()
+        return {
+            "question": question,
+            "summary": summary,
+            "results": results,
+            "data_quality": f"passed {gate['passed_checks']} of {gate['total_checks']} checks",
+            "note": NOTE,
+        }
+
+    def _require_trusted_data(self) -> None:
+        gate = self.data_quality()
+        if not gate["passed"]:
+            failed = [c["check"] for c in gate["checks"] if not c["passed"]]
+            raise DataNotTrusted(
+                "The cost data failed its quality checks, so I won't give figures from it. "
+                f"Failed: {'; '.join(failed)}."
+            )
+
+    # ---------- tools ----------
+
+    def data_quality(self, force: bool = False) -> dict:
+        """Run (or reuse) the 11-check quality gate."""
+        if force or self._gate is None or time.monotonic() - self._gate_time > self.gate_ttl_s:
+            with self._lock:
+                checks = run_checks(self.runner, self.control, synthetic=self.synthetic)
+            passed = sum(1 for _, ok, _ in checks if ok)
+            self._gate = {
+                "passed": passed == len(checks),
+                "passed_checks": passed,
+                "total_checks": len(checks),
+                "checks": [{"check": n, "passed": ok, "detail": d} for n, ok, d in checks],
+            }
+            self._gate_time = time.monotonic()
+        return self._gate
+
+    def monthly_spend(self) -> dict:
+        self._require_trusted_data()
+        r = self._query(ASSISTANT, "monthly_spend")
+        totals: dict[str, float] = {}
+        for row in r["rows"]:
+            totals[row["charge_month"]] = totals.get(row["charge_month"], 0) + row["billed_cost"]
+        months = sorted(totals)
+        summary = "Billed spend by month: " + ", ".join(f"{m} ${totals[m]:,.0f}" for m in months) + "."
+        if len(months) > 1:
+            growth = totals[months[-1]] / totals[months[-2]] - 1
+            summary += f" Latest month is {growth:+.1%} on the month before."
+        return self._answer("How much are we spending each month, and on which cloud?", summary, [r])
+
+    def cost_by_team(self) -> dict:
+        self._require_trusted_data()
+        r = self._query(CLOUD, "showback")
+        top = [row for row in r["rows"] if row["owner"] != "untagged"][:3]
+        untagged = next((row["effective_cost"] for row in r["rows"] if row["owner"] == "untagged"), 0)
+        summary = (
+            "Latest month by team. Largest: "
+            + ", ".join(f"{row['owner']} ${row['effective_cost']:,.0f}" for row in top)
+            + f". Untagged (no owner): ${untagged:,.0f}."
+        )
+        return self._answer("What does each team spend?", summary, [r])
+
+    def spend_by_cloud(self) -> dict:
+        self._require_trusted_data()
+        r = self._query(CLOUD, "cloud_compare")
+        by_cloud: dict[str, float] = {}
+        for row in r["rows"]:
+            by_cloud[row["provider_name"]] = by_cloud.get(row["provider_name"], 0) + row["effective_cost"]
+        summary = "Latest month by cloud: " + ", ".join(f"{k} ${v:,.0f}" for k, v in sorted(by_cloud.items())) + "."
+        return self._answer("How does spend compare across AWS and Azure?", summary, [r])
+
+    def unit_cost(self) -> dict:
+        self._require_trusted_data()
+        r = self._query(CLOUD, "unit_cost")
+        rows = r["rows"]
+        summary = "Cost per 1,000 orders: " + ", ".join(
+            f"{row['charge_month']} ${row['cost_per_1000_orders']:,.2f}" for row in rows) + "."
+        if len(rows) > 1:
+            spend_growth = rows[-1]["spend"] / rows[0]["spend"] - 1
+            order_growth = rows[-1]["orders"] / rows[0]["orders"] - 1
+            summary += (f" Since {rows[0]['charge_month']}, spend grew {spend_growth:.1%} "
+                        f"and orders grew {order_growth:.1%}.")
+        return self._answer("What does the cloud cost per 1,000 orders, and is it improving?", summary, [r])
+
+    def tag_coverage(self) -> dict:
+        self._require_trusted_data()
+        share = self._query(GAPS, "g01_allocation")
+        accounts = self._query(GAPS, "g01_unallocated_by_account")
+        pct = share["rows"][0]["pct_allocated"]
+        worst = accounts["rows"][0] if accounts["rows"] else None
+        summary = f"{pct}% of usage cost has an owner tag, so {100 - pct:.1f}% has no owner."
+        if worst:
+            summary += f" The account with most untagged cost is {worst['sub_account_name']} (${worst['untagged_cost']:,.0f})."
+        return self._answer("How much of our spend has a clear owner?", summary, [share, accounts])
+
+    def savings_opportunities(self) -> dict:
+        self._require_trusted_data()
+        coverage = self._query(GAPS, "g04_commitment_coverage")
+        commit = self._query(GAPS, "g04_commitment_opportunity")
+        weekend = self._query(GAPS, "g10_nonprod_weekend")
+        schedule = self._query(GAPS, "g10_schedule_saving")
+        nat = self._query(GAPS, "g19_nat_to_s3")
+        items = [
+            ("Compute Savings Plan", commit["rows"][0]["est_monthly_saving_usd"]),
+            ("Schedule non-production to office hours", schedule["rows"][0]["est_monthly_saving_usd"]),
+            ("S3 gateway endpoint instead of NAT", nat["rows"][0]["avoidable_usd"]),
+        ]
+        total = sum(v for _, v in items)
+        summary = (
+            f"Three opportunities worth about ${total:,.0f} a month: "
+            + "; ".join(f"{k} about ${v:,.0f}" for k, v in items)
+            + f". Savings Plan coverage today is {coverage['rows'][0]['pct_covered']}%. "
+            "These are estimates to validate with the owning teams, not results."
+        )
+        return self._answer("Where can we save money?", summary, [coverage, commit, weekend, schedule, nat])
+
+    def cost_anomalies(self) -> dict:
+        self._require_trusted_data()
+        r = self._query(ANOMALY, "anomalies")
+        rows = r["rows"]
+        if not rows:
+            summary = "No cost spikes: no day was more than 30% and $300 above its 28-day average."
+        else:
+            summary = f"{len(rows)} flagged day(s): " + "; ".join(
+                f"{row['charge_date']} {row['sub_account_name']} {row['service_name']} "
+                f"${row['cost']:,.0f} vs ${row['baseline']:,.0f} usual (+{row['pct_above']:.0f}%)"
+                for row in rows) + "."
+        return self._answer("Were there any unusual cost spikes?", summary, [r])
