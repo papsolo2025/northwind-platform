@@ -11,6 +11,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `query_table` on the Athena and DuckDB runners, returning column names with the rows.
 - 10 tests for the assistant, including a refusal when a billed total doesn't reconcile (29 in total).
 - `mcp>=2.4,<3` in `requirements-dev.txt`.
+- Guarded open query (Lab 3, part 2): `run_query` runs one SQL query written by the AI, after `query_guard.py` checks it is a single SELECT on the Northwind tables with no writing keywords. At most 200 rows are returned; in AWS the workgroup caps each scan at 1 GB.
+- `describe_data`: tables, columns and tips in plain language, so the AI writes SQL against real column names.
+- `finops/assistant/eval_questions.yaml`: 12 evaluation questions with 42 checks covering every figure in each answer, run in CI by `test_eval.py` and against Athena by `finops/scripts/run_eval.py`. Shared logic in `finops/assistant/evaluation.py`.
+- 34 more tests (63 in total), including rejected queries: writes, second statements, other schemas, file reads and keywords hidden in comments.
 
 ## [0.1.0] - 2026-12-28
 

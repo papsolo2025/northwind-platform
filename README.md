@@ -113,7 +113,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 29 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 63 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -128,18 +128,24 @@ python finops/scripts/run_report.py --local data/northwind
 
 Expected: the gate reports 11 passed in Athena, and the report shows all 11 finding queries giving the same answer in Athena and DuckDB.
 
-### The FinOps assistant (Lab 3, in progress)
+### The FinOps assistant (Lab 3)
 
-The assistant is an MCP server: an AI client such as Claude Desktop connects to it and answers cost questions by calling its tools. There are eight tools, all read-only: data quality, monthly spend, cost by team, AWS and Azure compared, cost per 1,000 orders, tag coverage, savings opportunities and cost spikes.
+The assistant is an MCP (Model Context Protocol) server: an AI client such as Claude Desktop connects to it and answers cost questions by calling its tools. Every tool is read-only.
 
-Each tool runs SQL kept in `finops/sql/` and returns the rows, a plain-language summary, the SQL itself and its source file, so every answer can be checked. Before giving any figure, the tool runs the 11-check quality gate; if a check fails, it refuses and names the check.
+1. Eight fixed tools answer the common questions: data quality, monthly spend, cost by team, AWS and Azure compared, cost per 1,000 orders, tag coverage, savings opportunities and cost spikes.
+2. For anything else, `describe_data` explains the tables and columns, and `run_query` runs one SQL query the AI writes, inside strict limits: a single SELECT, only the Northwind tables, at most 200 rows returned and, in AWS, at most 1 GB scanned.
+
+Every answer carries a plain-language summary, the rows, the SQL and where it came from, so any figure can be checked. Before giving a figure, the assistant runs the 11-check quality gate; if a check fails, it refuses and names the check.
 
 ```bash
 python -m finops.assistant.server --local data/northwind        # local data
 python -m finops.assistant.server --athena --control data/northwind/control_totals.json   # Athena
+python finops/scripts/run_eval.py --local data/northwind         # 12 evaluation questions
 ```
 
 Example answer from `unit_cost`: "Cost per 1,000 orders: 2026-09 $500.36, 2026-10 $512.33, 2026-11 $527.16. Since 2026-09, spend grew 8.5% and orders grew 3.0%."
+
+The evaluation questions in `finops/assistant/eval_questions.yaml` pair each question with the tool that should answer it and every figure expected in the answer: 12 questions, 42 checks. They run in CI, and against Athena with `--athena`.
 
 ## Project structure
 
@@ -153,7 +159,7 @@ finops/generator/           Northwind bill generator and settings
 finops/quality/             Data quality gate
 finops/assistant/           FinOps assistant: MCP server and its read-only tools
 finops/sql/                 Table definitions, finding queries, reports
-finops/scripts/             Loader, Athena runner and Athena vs DuckDB report
+finops/scripts/             Loader, Athena runner, Athena vs DuckDB report, assistant evaluation
 finops/tests/               Tests
 docs/results/               Analysis results for each release
 ```
@@ -169,7 +175,8 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
 - [x] Lab 2, part 2: Northwind data loaded into AWS, quality gate passing in Athena, all 11 findings matching DuckDB, release v0.1.0
 - [ ] Lab 3: AI FinOps assistant, an MCP (Model Context Protocol) server with read-only, tested tools that answer only from checked data
   - [x] Part 1: eight fixed tools, quality gate before every answer, 10 tests
-  - [ ] Part 2: guarded read-only query tool, evaluation questions, demo, release v0.2.0
+  - [x] Part 2: guarded read-only query tool, data descriptions, 12 evaluation questions with 42 checks
+  - [ ] Demo with a real AI client, release v0.2.0
 - [ ] Lab 4: policy as code on every Terraform plan
 - [ ] Lab 5: forecasting and scheduled anomaly alerts
 - [ ] Lab 11: automated daily, weekly and monthly cost routines
