@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -28,12 +29,34 @@ from finops.assistant.tools import DataNotTrusted, FinOpsTools  # noqa: E402
 
 INSTRUCTIONS = """You answer cloud cost questions for Northwind, using these tools only.
 - Use a fixed tool when one fits. For other questions, call describe_data, then run_query.
-- Never guess or work out a figure yourself: quote the numbers the tools return.
+- Every figure comes from the tools. Never guess one. If you derive a figure from tool
+  results (a difference, a share, a projection), say it is derived and show how.
 - With run_query, show the SQL you ran alongside the answer.
 - Each result includes the SQL and its source file, so say where a number came from when asked.
 - If a tool says the data failed its quality checks, say so and give no figures.
 - Savings are estimates to validate with the owning team, not results.
 - Northwind is an illustrative company, so the figures are modelled."""
+
+CREDENTIAL_ERRORS = {
+    "NoCredentialsError", "TokenRetrievalError", "SSOTokenLoadError", "UnauthorizedSSOTokenError",
+    "ExpiredTokenException", "ExpiredToken", "UnrecognizedClientException", "NoRegionError",
+}
+
+
+def explain_error(exc: Exception) -> str:
+    """A short, safe message for an unexpected error, so the AI can tell the user what to fix.
+
+    Without this, the SDK hides unexpected errors and the client sees no detail at all.
+    Account numbers are masked, because AWS error messages can include ARNs.
+    """
+    name = type(exc).__name__
+    code = getattr(exc, "response", {}).get("Error", {}).get("Code", "") if hasattr(exc, "response") else ""
+    if name in CREDENTIAL_ERRORS or code in CREDENTIAL_ERRORS:
+        return ("AWS sign-in is missing or has expired, so no data could be read. "
+                "Run `aws sso login` for the server's profile, then restart the server.")
+    detail = re.sub(r"\b\d{12}\b", "************", str(exc))[:300]
+    return f"The query could not run ({name}): {detail}"
+
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
@@ -46,12 +69,14 @@ def build_server(tools: FinOpsTools) -> MCPServer:
             return fn(*args)
         except (DataNotTrusted, QueryRejected) as exc:
             raise ToolError(str(exc)) from exc
+        except Exception as exc:  # an engine or sign-in error: say what went wrong, safely
+            raise ToolError(explain_error(exc)) from exc
 
     @mcp.tool(annotations=READ_ONLY)
     def data_quality() -> dict:
         """Can the cost data be trusted? Runs the 11 quality checks (row counts and billed totals
         reconciled to the invoice, required fields, no negative usage) and lists each result."""
-        return tools.data_quality()
+        return guarded(tools.data_quality)
 
     @mcp.tool(annotations=READ_ONLY)
     def monthly_spend() -> dict:

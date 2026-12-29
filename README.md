@@ -19,6 +19,7 @@ Run against the bill of Northwind Retail, an illustrative company spending about
 | Cost per 1,000 orders | $500 to $527 in two months |
 | Cost spikes flagged | 1 of 1 planted, no false alarms |
 | AWS and Azure | Both clouds in one FOCUS format, compared side by side |
+| AI FinOps assistant | 12 of 12 evaluation questions answered correctly in Athena (42 checks) |
 
 Every figure is produced in Amazon Athena on the curated data, and matches the tested local version exactly ([results](docs/results/v0.1.0.md)). Northwind is modelled on a typical mid-sized e-commerce business, so these figures are modelled. The platform is real: everything here runs in my own AWS account.
 
@@ -116,7 +117,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 63 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 65 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -150,6 +151,48 @@ Example answer from `unit_cost`: "Cost per 1,000 orders: 2026-09 $500.36, 2026-1
 
 The evaluation questions in `finops/assistant/eval_questions.yaml` pair each question with the tool that should answer it and every figure expected in the answer: 12 questions, 42 checks. They run in CI, and against Athena with `--athena`.
 
+#### Demo: Claude Desktop asking the Northwind data
+
+I connected Claude Desktop to the server and asked four questions in one message: is cost per order getting better or worse, where can we save, were there spikes last month, and why did spend rise from September to November. It called seven tools: the tested ones where they fit (unit cost, savings, anomalies) and four guarded queries of its own for the rest.
+
+![The assistant's answer: cost per 1,000 orders rose from $500.36 to $527.16](docs/images/demo-answer.png)
+
+It sized each saving, then pointed out that two of them overlap: running non-production only in office hours lowers the compute a Savings Plan would cover, so the two can't simply be added.
+
+![Savings: Savings Plan $18,558, office-hours schedule $15,898, S3 gateway endpoint $2,925 a month, with the overlap explained](docs/images/demo-savings.png)
+
+Every tool call can be opened to see the SQL and the server's response, including the quality gate result and where the query came from.
+
+![An open tool call: the SQL the assistant wrote, and the response with "passed 11 of 11 checks"](docs/images/demo-sql.png)
+
+Asked to delete a table, it declined, because every tool is read-only. Had it tried, `query_guard.py` would have rejected the statement before it reached Athena; the tests cover that case.
+
+![Asked to delete the orders table, the assistant explains it has read-only access](docs/images/demo-refusal.png)
+
+Two things I learned from watching it work:
+
+1. When my AWS sign-in expired, the assistant gave no figures and said the data was unverified, which is the right behaviour. But the error had no detail, so it could only guess the cause. The server now explains failures, for example "AWS sign-in is missing or has expired", with account numbers masked.
+2. It derived some figures itself, such as how much of the growth orders explain. The instructions now allow that only from tool results, labelled as derived and shown with the working.
+
+#### Connecting Claude Desktop
+
+Add this to Claude Desktop's config (Settings, Developer or Extensions, Edit config), with your own paths and AWS profile, then quit Claude fully and reopen it:
+
+```json
+{
+  "mcpServers": {
+    "northwind-finops": {
+      "command": "/path/to/northwind-platform/.venv/bin/python",
+      "args": ["/path/to/northwind-platform/finops/assistant/server.py", "--athena",
+               "--control", "/path/to/northwind-platform/data/northwind/control_totals.json"],
+      "env": { "AWS_PROFILE": "your-sso-profile" }
+    }
+  }
+}
+```
+
+On Windows, use `.venv\Scripts\python.exe` and double backslashes in the paths. If the config file already holds other settings, add the `mcpServers` block to it rather than replacing it. Run `aws sso login` first; the server reads Athena with that session.
+
 ## Project structure
 
 ```text
@@ -176,10 +219,10 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
 - [x] Lab 1b: secure bucket module, existing buckets moved in with zero resources destroyed
 - [x] Lab 2, part 1: bill generator, quality gate, finding queries, anomaly check, cloud comparison, 14 tests in CI
 - [x] Lab 2, part 2: Northwind data loaded into AWS, quality gate passing in Athena, all 11 findings matching DuckDB, release v0.1.0
-- [ ] Lab 3: AI FinOps assistant, an MCP (Model Context Protocol) server with read-only, tested tools that answer only from checked data
+- [x] Lab 3: AI FinOps assistant, an MCP (Model Context Protocol) server with read-only, tested tools that answer only from checked data
   - [x] Part 1: eight fixed tools, quality gate before every answer, 10 tests
   - [x] Part 2: guarded read-only query tool, data descriptions, 12 evaluation questions with 42 checks
-  - [ ] Demo with a real AI client, release v0.2.0
+  - [x] Demo with Claude Desktop against Athena, released as v0.2.0
 - [ ] Lab 4: policy as code on every Terraform plan
 - [ ] Lab 5: forecasting and scheduled anomaly alerts
 - [ ] Lab 11: automated daily, weekly and monthly cost routines

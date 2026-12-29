@@ -4,7 +4,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
+The AI FinOps assistant: an MCP server that answers cost questions in minutes, only from data the quality gate has checked.
+
 ### Changed
+
+- Unexpected errors in a tool now reach the AI client as a short message, for example "AWS sign-in is missing or has expired", instead of no detail. Account numbers are masked. `data_quality` now handles errors the same way as the other tools.
+- The assistant's instructions allow derived figures only from tool results, labelled as derived and shown with the working.
 
 - Terraform pinned to 1.17.3 in the dev container and in CI, matching HCP Terraform, so every plan and check runs on the same version.
 - Argo Rollouts plugin pinned to v1.11.0 in `post-create.sh`, like the other tools.
@@ -21,6 +28,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `describe_data`: tables, columns and tips in plain language, so the AI writes SQL against real column names.
 - `finops/assistant/eval_questions.yaml`: 12 evaluation questions with 42 checks covering every figure in each answer, run in CI by `test_eval.py` and against Athena by `finops/scripts/run_eval.py`. Shared logic in `finops/assistant/evaluation.py`.
 - 34 more tests (63 in total), including rejected queries: writes, second statements, other schemas, file reads and keywords hidden in comments.
+- 2 tests for error messages: an expired sign-in, and masking account numbers (65 in total).
+- README demo: Claude Desktop answering four questions against Athena, an open tool call with its SQL, and the refusal to delete a table (`docs/images/`), plus how to connect Claude Desktop.
 
 ## [0.1.0] - 2026-12-28
 
