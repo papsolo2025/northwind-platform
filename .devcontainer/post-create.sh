@@ -13,6 +13,10 @@ curl -fsSL -o "$TMP/kc.tgz" https://github.com/yannh/kubeconform/releases/downlo
 tar -xzf "$TMP/kc.tgz" -C "$TMP" kubeconform && sudo install "$TMP/kubeconform" /usr/local/bin/
 curl -fsSL -o "$TMP/opa" https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
 sudo install "$TMP/opa" /usr/local/bin/opa
+# Conftest runs the Rego policies on Terraform (Lab 4); same version and checksum as CI
+curl -fsSL -o "$TMP/conftest.tgz" https://github.com/open-policy-agent/conftest/releases/download/v0.71.0/conftest_0.71.0_Linux_x86_64.tar.gz
+echo "765dfefdf0730693d7541ea0147e10d530a54ed257bbfec055ff34c837ffdf72  $TMP/conftest.tgz" | sha256sum -c -
+tar -xzf "$TMP/conftest.tgz" -C "$TMP" conftest && sudo install "$TMP/conftest" /usr/local/bin/
 curl -fsSL -o "$TMP/k6.tgz" https://github.com/grafana/k6/releases/download/v0.55.0/k6-v0.55.0-linux-amd64.tar.gz
 tar -xzf "$TMP/k6.tgz" -C "$TMP" && sudo install "$TMP"/k6-*/k6 /usr/local/bin/
 # Argo Rollouts kubectl plugin (Lab 12), pinned like the other tools

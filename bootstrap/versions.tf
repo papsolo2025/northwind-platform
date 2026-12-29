@@ -18,7 +18,14 @@ terraform {
 provider "aws" {
   region = var.region
   default_tags {
-    tags = { project = "northwind-platform", environment = "dev", owner = var.owner, managed_by = "terraform" }
+    tags = {
+      project     = "northwind-platform"
+      environment = "dev"
+      owner       = var.owner
+      team        = var.team
+      cost_center = var.cost_center
+      managed_by  = "terraform"
+    }
   }
 }
 

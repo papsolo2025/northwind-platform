@@ -25,6 +25,8 @@ provider "aws" {
       project     = "northwind-platform"
       environment = "dev"
       owner       = var.owner
+      team        = var.team
+      cost_center = var.cost_center
       managed_by  = "terraform"
     }
   }

@@ -10,6 +10,28 @@ variable "owner" {
   default     = "solomon-atta"
 }
 
+variable "team" {
+  description = "Team that owns this cost (team tag). Must match a team in the cost reports."
+  type        = string
+  default     = "platform"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,30}$", var.team))
+    error_message = "team must be lower case letters, numbers and hyphens, for example platform."
+  }
+}
+
+variable "cost_center" {
+  description = "Cost centre the spend is charged to (cost_center tag), in the form CC-1234."
+  type        = string
+  default     = "CC-1010"
+
+  validation {
+    condition     = can(regex("^CC-[0-9]{4}$", var.cost_center))
+    error_message = "cost_center must look like CC-1234."
+  }
+}
+
 variable "budget_email" {
   description = "Email address that receives the budget alerts."
   type        = string
