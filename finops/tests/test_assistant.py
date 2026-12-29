@@ -107,3 +107,29 @@ def test_open_query_works_and_is_guarded_over_mcp(tools):
     assert not good.is_error and json.loads(good.content[0].text)["results"][0]["rows"] == [{"n": 3}]
     bad = asyncio.run(call("DROP TABLE orders"))
     assert bad.is_error and "Only SELECT" in bad.content[0].text
+
+
+class _BrokenRunner:
+    """A runner whose AWS sign-in has expired."""
+
+    def query(self, sql, timeout_s=0):
+        from botocore.exceptions import NoCredentialsError
+        raise NoCredentialsError()
+
+    query_table = query
+
+
+def test_expired_sign_in_gives_a_clear_message(northwind_dir):
+    control = json.loads((northwind_dir / "control_totals.json").read_text())
+
+    async def call():
+        async with Client(build_server(FinOpsTools(_BrokenRunner(), control))) as client:
+            return await client.call_tool("data_quality", {})
+    result = asyncio.run(call())
+    assert result.is_error and "aws sso login" in result.content[0].text
+
+
+def test_unexpected_errors_mask_account_numbers():
+    from finops.assistant.server import explain_error
+    message = explain_error(RuntimeError("denied for arn:aws:iam::123456789012:role/x"))
+    assert "123456789012" not in message and "RuntimeError" in message
