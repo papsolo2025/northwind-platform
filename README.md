@@ -42,7 +42,8 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - Unit economics: cloud cost per 1,000 orders each month, set against order growth (spend grew 8.5% while orders grew 3.0%)
 - An AI FinOps assistant, built as an MCP server, that answers cost questions only from checked data, with its SQL attached to every answer
 - Infrastructure in Terraform, run through HCP Terraform with OIDC, so no cloud keys are stored anywhere
-- A protected main branch with six required checks on every pull request
+- Policy as code: Rego rules, run by Conftest on every pull request, block untagged resources, buckets outside the secure module, keys without rotation and Athena workgroups without a scan limit
+- A protected main branch with seven required checks on every pull request
 - Every S3 bucket built from one secure module: private, encrypted with a customer-managed KMS key
 
 ## Architecture
@@ -94,12 +95,13 @@ Each stage in plain terms, with the technical detail underneath.
 ## Delivery and security
 
 - Main is protected: pull requests only, no direct or force pushes (including admins), and all review comments resolved before merging.
-- Six required checks on every pull request:
+- Seven required checks on every pull request:
   1. Terraform validate, one check per configuration (two checks)
   2. Terraform fmt across the repository
   3. Trivy IaC scan, failing on high and critical findings. It found four high findings, fixed with a customer-managed KMS key; one exception is accepted inline with a reason and an expiry date.
   4. Gitleaks secret scan across every commit in the pull request
   5. pytest and the data quality gate
+  6. Policy as code: Conftest runs the Rego rules in `policy/` on every Terraform file, after their 17 unit tests pass. Every resource must carry the six cost tags (project, environment, owner, team, cost centre, managed by), every bucket must come from the secure module, KMS keys must rotate, and every Athena workgroup must cap the data one query can scan.
 - No long-lived cloud keys: HCP Terraform authenticates to AWS with OIDC, and people sign in through IAM Identity Center.
 - GitHub Actions pinned to commit SHAs, because tags can be moved, as in the trivy-action supply-chain attack.
 - A guardrail policy denies expensive instance types, other regions and changes to cost controls, even for admins, and a monthly budget sends alerts.
@@ -201,6 +203,7 @@ On Windows, use `.venv\Scripts\python.exe` and double backslashes in the paths. 
 bootstrap/                  OIDC trust, roles, guardrails, HCP Terraform workspaces
 finops/terraform/           Data platform: buckets, KMS key, Glue, Athena, budget
 modules/secure-bucket/      Standard secure S3 bucket module
+policy/                     Policy as code: Rego rules and their unit tests
 finops/generator/           Northwind bill generator and settings
 finops/quality/             Data quality gate
 finops/assistant/           FinOps assistant: MCP server and its read-only tools
@@ -224,6 +227,9 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part 2: guarded read-only query tool, data descriptions, 12 evaluation questions with 42 checks
   - [x] Demo with Claude Desktop against Athena, released as v0.2.0
 - [ ] Lab 4: policy as code on every Terraform plan
+  - [x] Part 1: Rego rules for cost tags, storage and cost guardrails, checked by Conftest on every pull request, with 17 unit tests
+  - [ ] Part 2: a cost estimate on every pull request (Infracost)
+  - [ ] Part 3: every tool version pinned, release v0.3.0
 - [ ] Lab 5: forecasting and scheduled anomaly alerts
 - [ ] Lab 11: automated daily, weekly and monthly cost routines
 

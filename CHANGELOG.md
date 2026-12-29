@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Policy as code (Lab 4, part 1): `policy/terraform.rego`, Rego rules that Conftest runs on every Terraform file. They require the six cost tags on every resource through the provider's `default_tags`, keep S3 buckets inside `modules/secure-bucket`, require full public access blocking and KMS encryption, KMS key rotation, a scan limit on every Athena workgroup, and only the instance types the IAM guardrail allows.
+- `policy/terraform_test.rego`: 17 unit tests, one passing and one failing case per rule.
+- CI job `policy (conftest)`, the seventh required check. Conftest 0.71.0 is pinned and verified against its published SHA-256, in CI and in the dev container.
+
+### Changed
+
+- `team` and `cost_center` tags on every resource, set through `default_tags` in both Terraform configurations, with validated `team` and `cost_center` variables (defaults `platform` and `CC-1010`).
+
 ## [0.2.0] - 2026-12-28
 
 The AI FinOps assistant: an MCP server that answers cost questions in minutes, only from data the quality gate has checked.

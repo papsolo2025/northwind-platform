@@ -1,4 +1,4 @@
-# Basic CI: formatting, validation, security scan, secret scan and Python tests.
+# Basic CI: formatting, validation, security scan, secret scan, policy checks and Python tests.
 # Runs on every pull request to main and every push (merge) to main.
 # Needs no cloud credentials.
 # Every action is pinned to a full commit SHA (version in the comment):
@@ -99,6 +99,31 @@ jobs:
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Policy as code (Lab 4): Conftest runs the Rego rules in policy/ on every
+  # .tf file, so an untagged or unsafe change can't merge. Unit tests run first,
+  # so a rule that stops working fails the build too. Conftest is pinned to a
+  # version and checked against its published SHA-256 before it runs.
+  policy:
+    name: policy (conftest)
+    runs-on: ubuntu-latest
+    env:
+      CONFTEST_VERSION: 0.71.0
+      CONFTEST_SHA256: 765dfefdf0730693d7541ea0147e10d530a54ed257bbfec055ff34c837ffdf72
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install conftest (pinned, checksum verified)
+        run: |
+          curl -fsSL -o /tmp/conftest.tgz "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          echo "${CONFTEST_SHA256}  /tmp/conftest.tgz" | sha256sum -c -
+          tar -xzf /tmp/conftest.tgz -C /tmp conftest
+          sudo install /tmp/conftest /usr/local/bin/conftest
+      - name: policy unit tests
+        run: conftest verify --policy policy
+      - name: policy check on every Terraform file
+        run: conftest test --parser hcl2 --combine --policy policy $(git ls-files '*.tf')
 
   # Python tests and the data quality gate (Lab 2). Runs in the same base image
   # as the dev container, so CI and Codespaces use the same Python. No extra
