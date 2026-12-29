@@ -1,6 +1,12 @@
 # The single-account equivalent of an SCP: explicit denies attached to every automation role.
 # An explicit deny always wins over any allow, so even AdministratorAccess cannot get around it.
 
+# The approved instance types come from policy/guardrails.yaml, the same file the
+# pull request policy reads, so the check before merge and the deny in AWS can't disagree.
+locals {
+  guardrails = yamldecode(file("${path.module}/../policy/guardrails.yaml")).guardrails
+}
+
 data "aws_iam_policy_document" "guardrail" {
   statement {
     sid       = "DenyUnapprovedInstanceTypes"
@@ -10,7 +16,7 @@ data "aws_iam_policy_document" "guardrail" {
     condition {
       test     = "StringNotEquals"
       variable = "ec2:InstanceType"
-      values   = var.allowed_instance_types
+      values   = local.guardrails.approved_instance_types
     }
   }
 

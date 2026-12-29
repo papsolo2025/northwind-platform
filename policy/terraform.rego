@@ -4,24 +4,35 @@
 # merge. Run with --combine, so input is a list of {path, contents}, one per file.
 # A rule adds a message to `deny`; any message fails the check.
 #
-#   conftest test --parser hcl2 --combine --policy policy $(git ls-files '*.tf')
-#   conftest verify --policy policy      # the unit tests in terraform_test.rego
+#   conftest test --parser hcl2 --combine --policy policy --data policy/guardrails.yaml $(git ls-files '*.tf')
+#   conftest verify --policy policy --data policy/guardrails.yaml   # the unit tests
 #
 # Each rule maps to a goal in the README: every dollar owned (tags), and
 # guardrails that stop a costly or unsafe change before it reaches AWS.
 package main
 
-# Tags every resource must carry, set once on the provider through default_tags.
-# team and cost_center are what make a cost "owned": they map spend to a budget.
-required_tags := {"project", "environment", "owner", "team", "cost_center", "managed_by"}
+# The approved values live in policy/guardrails.yaml, the one file engineers
+# read and the IAM guardrail uses too. Conftest loads it with --data, so it
+# arrives here as data.guardrails.
+default guardrails := {}
 
-allowed_environments := {"dev", "staging", "prod"}
+guardrails := data.guardrails
 
-# Instance types approved for this account: the same list as the IAM guardrail
-# (allowed_instance_types in bootstrap/variables.tf), so the pull request check
-# and the deny at run time agree. Northwind runs no servers yet; this is ready
-# for later labs. Change both lists together, in one reviewed pull request.
-approved_instance_types := {"t3.micro", "t3.small", "t3.medium", "t4g.small", "t4g.medium", "m7g.large"}
+required_tags := {t | some t in object.get(guardrails, "required_tags", [])}
+
+allowed_environments := {e | some e in object.get(guardrails, "allowed_environments", [])}
+
+approved_instance_types := {t | some t in object.get(guardrails, "approved_instance_types", [])}
+
+# Fail closed: without policy/guardrails.yaml the lists above would be empty and
+# the rules would pass everything. So a missing or incomplete file is itself a failure.
+guardrail_lists := ["required_tags", "allowed_environments", "approved_instance_types"]
+
+deny contains msg if {
+	some name in guardrail_lists
+	count(object.get(guardrails, name, [])) == 0
+	msg := sprintf("policy/guardrails.yaml: %s is missing or empty. Run conftest with --data policy/guardrails.yaml.", [name])
+}
 
 # The only place an S3 bucket may be declared directly: every other bucket goes
 # through this module, which blocks public access and encrypts with KMS.
@@ -50,7 +61,7 @@ deny contains msg if {
 	present := {k | some k, _ in object.get(dt, "tags", {})}
 	missing := required_tags - present
 	count(missing) > 0
-	msg := sprintf("%s: default_tags is missing %v. These tags map every cost to a team and a budget.", [f.path, sort(missing)])
+	msg := sprintf("%s: default_tags is missing %v. These tags map every cost to a team and a budget (see policy/guardrails.yaml).", [f.path, sort(missing)])
 }
 
 deny contains msg if {
@@ -128,5 +139,5 @@ deny contains msg if {
 	t := r.instance_type
 	is_literal(t)
 	not approved_instance_types[t]
-	msg := sprintf("%s: %s.%s uses %s, which isn't an approved instance type. Approved: %v.", [f.path, type, name, t, sort(approved_instance_types)])
+	msg := sprintf("%s: %s.%s uses %s, which isn't an approved instance type. Approved: %v (policy/guardrails.yaml).", [f.path, type, name, t, sort(approved_instance_types)])
 }

@@ -101,7 +101,7 @@ Each stage in plain terms, with the technical detail underneath.
   3. Trivy IaC scan, failing on high and critical findings. It found four high findings, fixed with a customer-managed KMS key; one exception is accepted inline with a reason and an expiry date.
   4. Gitleaks secret scan across every commit in the pull request
   5. pytest and the data quality gate
-  6. Policy as code: Conftest runs the Rego rules in `policy/` on every Terraform file, after their 17 unit tests pass. Every resource must carry the six cost tags (project, environment, owner, team, cost centre, managed by), every bucket must come from the secure module, KMS keys must rotate, and every Athena workgroup must cap the data one query can scan.
+  6. Policy as code: Conftest runs the Rego rules in `policy/` on every Terraform file, after their 19 unit tests pass. The approved values live in one file, `policy/guardrails.yaml`, which the IAM guardrail reads too, so the check before merge and the deny in AWS always agree; [`policy/README.md`](policy/README.md) lists every rule and how to fix a failure. Every resource must carry the six cost tags (project, environment, owner, team, cost centre, managed by), every bucket must come from the secure module, KMS keys must rotate, and every Athena workgroup must cap the data one query can scan.
 - No long-lived cloud keys: HCP Terraform authenticates to AWS with OIDC, and people sign in through IAM Identity Center.
 - GitHub Actions pinned to commit SHAs, because tags can be moved, as in the trivy-action supply-chain attack.
 - A guardrail policy denies expensive instance types, other regions and changes to cost controls, even for admins, and a monthly budget sends alerts.
@@ -203,7 +203,7 @@ On Windows, use `.venv\Scripts\python.exe` and double backslashes in the paths. 
 bootstrap/                  OIDC trust, roles, guardrails, HCP Terraform workspaces
 finops/terraform/           Data platform: buckets, KMS key, Glue, Athena, budget
 modules/secure-bucket/      Standard secure S3 bucket module
-policy/                     Policy as code: Rego rules and their unit tests
+policy/                     Policy as code: Rego rules, unit tests, approved values
 finops/generator/           Northwind bill generator and settings
 finops/quality/             Data quality gate
 finops/assistant/           FinOps assistant: MCP server and its read-only tools
@@ -227,7 +227,7 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part 2: guarded read-only query tool, data descriptions, 12 evaluation questions with 42 checks
   - [x] Demo with Claude Desktop against Athena, released as v0.2.0
 - [ ] Lab 4: policy as code on every Terraform plan
-  - [x] Part 1: Rego rules for cost tags, storage and cost guardrails, checked by Conftest on every pull request, with 17 unit tests
+  - [x] Part 1: Rego rules for cost tags, storage and cost guardrails, checked by Conftest on every pull request, with 19 unit tests and one shared file of approved values
   - [ ] Part 2: a cost estimate on every pull request (Infracost)
   - [ ] Part 3: every tool version pinned, release v0.3.0
 - [ ] Lab 5: forecasting and scheduled anomaly alerts

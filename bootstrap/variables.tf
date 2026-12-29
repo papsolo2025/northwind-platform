@@ -45,12 +45,6 @@ variable "github_repo" {
   }
 }
 
-variable "allowed_instance_types" {
-  description = "The only EC2 instance types the deploy roles may launch."
-  type        = list(string)
-  default     = ["t3.micro", "t3.small", "t3.medium", "t4g.small", "t4g.medium", "m7g.large"]
-}
-
 variable "alert_email" {
   description = "Where cost alerts go. Stored in the northwind-controls workspace."
   type        = string

@@ -47,6 +47,17 @@ test_environment_from_variable_is_not_checked if {
 	count(deny) == 0 with input as file("x/versions.tf", provider_with(tags))
 }
 
+test_missing_guardrails_file_fails_closed if {
+	some msg in deny with input as file("x/versions.tf", provider_with(good_tags)) with data.guardrails as {}
+	contains(msg, "approved_instance_types is missing or empty")
+}
+
+test_real_guardrails_file_has_every_list if {
+	count(data.guardrails.required_tags) == 6
+	count(data.guardrails.allowed_environments) > 0
+	count(data.guardrails.approved_instance_types) > 0
+}
+
 # 2. Storage ------------------------------------------------------------------
 
 test_bucket_inside_module_passes if {

@@ -101,7 +101,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # Policy as code (Lab 4): Conftest runs the Rego rules in policy/ on every
-  # .tf file, so an untagged or unsafe change can't merge. Unit tests run first,
+  # .tf file, with the approved values from policy/guardrails.yaml, so an
+  # untagged or unsafe change can't merge. Unit tests run first,
   # so a rule that stops working fails the build too. Conftest is pinned to a
   # version and checked against its published SHA-256 before it runs.
   policy:
@@ -121,9 +122,9 @@ jobs:
           tar -xzf /tmp/conftest.tgz -C /tmp conftest
           sudo install /tmp/conftest /usr/local/bin/conftest
       - name: policy unit tests
-        run: conftest verify --policy policy
+        run: conftest verify --policy policy --data policy/guardrails.yaml
       - name: policy check on every Terraform file
-        run: conftest test --parser hcl2 --combine --policy policy $(git ls-files '*.tf')
+        run: conftest test --parser hcl2 --combine --policy policy --data policy/guardrails.yaml $(git ls-files '*.tf')
 
   # Python tests and the data quality gate (Lab 2). Runs in the same base image
   # as the dev container, so CI and Codespaces use the same Python. No extra
