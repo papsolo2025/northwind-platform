@@ -54,3 +54,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 *.zip
+
+# Infracost local cache
+.infracost/

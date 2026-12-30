@@ -6,6 +6,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- A cost estimate on every pull request that changes Terraform (Lab 4, part 2): `.github/workflows/infracost.yml` prices the base branch and the pull request with Infracost and posts the monthly difference as a comment and in the job summary. Infracost 0.10.54 is pinned and verified against its published SHA-256. Informational, not a required check.
+- The estimate fails closed: `infracost diff` reports success even when a project couldn't be priced, which would show as $0, so the workflow checks every project and posts nothing if any has an error.
+- An increase above $100 a month (`COST_REVIEW_THRESHOLD`) adds a `cost-review` label and a warning, so a larger change is routed to the cost owner rather than blocked. The label comes off again if a later push brings the increase back under.
+- `infracost.yml` (the projects to price) and `infracost-usage.yml` (usage assumptions for usage-based prices).
 - Policy as code (Lab 4, part 1): `policy/terraform.rego`, Rego rules that Conftest runs on every Terraform file. They require the six cost tags on every resource through the provider's `default_tags`, keep S3 buckets inside `modules/secure-bucket`, require full public access blocking and KMS encryption, KMS key rotation, a scan limit on every Athena workgroup, and only the instance types the IAM guardrail allows.
 - `policy/terraform_test.rego`: 19 unit tests, one passing and one failing case per rule, plus checks on the approved-values file.
 - `policy/guardrails.yaml`: the approved values (required tags, environments, instance types) in one file, read by the policy and by the IAM guardrail. If it isn't loaded, the policy fails closed.

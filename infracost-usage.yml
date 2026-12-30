@@ -1,0 +1,15 @@
+# Usage assumptions for Infracost (Lab 4, part 2).
+# Fixed prices (a KMS key, for example) need nothing here. Usage-based prices need an
+# estimate, or Infracost shows them as "depends on usage". These are sized to this
+# project's data: a few hundred MB of billing data per bucket and light daily access.
+# KMS: Infracost prices each key (about $1 a month) but has no usage setting for
+# requests, so request costs show as "depends on usage"; at this volume they're cents.
+# Athena is billed per TB scanned and Infracost doesn't estimate it; the workgroup
+# scan limits (and the policy that requires them) are what keep that cost bounded.
+version: 0.1
+resource_type_default_usage:
+  aws_s3_bucket:
+    standard:
+      storage_gb: 1
+      monthly_tier_1_requests: 1000
+      monthly_tier_2_requests: 10000

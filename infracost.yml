@@ -1,0 +1,17 @@
+# Infracost projects (Lab 4, part 2): which Terraform folders to price on a pull request.
+# Paths are relative to the repository root. The variables below have no default and
+# don't change the cost, so placeholder values are enough for an estimate.
+version: 0.1
+projects:
+  - path: finops/terraform
+    name: finops
+    usage_file: infracost-usage.yml
+    terraform_vars:
+      budget_email: finops@example.com
+  - path: bootstrap
+    name: bootstrap
+    usage_file: infracost-usage.yml
+    terraform_vars:
+      hcp_organization: example-org
+      github_repo: example/northwind-platform
+      alert_email: alerts@example.com

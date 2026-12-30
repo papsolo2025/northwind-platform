@@ -43,6 +43,7 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - An AI FinOps assistant, built as an MCP server, that answers cost questions only from checked data, with its SQL attached to every answer
 - Infrastructure in Terraform, run through HCP Terraform with OIDC, so no cloud keys are stored anywhere
 - Policy as code: Rego rules, run by Conftest on every pull request, block untagged resources, buckets outside the secure module, keys without rotation and Athena workgroups without a scan limit
+- A cost estimate on every pull request: Infracost prices the Terraform before and after the change and posts the monthly difference as a comment, so reviewers see what a change costs before they approve it
 - A protected main branch with seven required checks on every pull request
 - Every S3 bucket built from one secure module: private, encrypted with a customer-managed KMS key
 
@@ -102,6 +103,7 @@ Each stage in plain terms, with the technical detail underneath.
   4. Gitleaks secret scan across every commit in the pull request
   5. pytest and the data quality gate
   6. Policy as code: Conftest runs the Rego rules in `policy/` on every Terraform file, after their 19 unit tests pass. The approved values live in one file, `policy/guardrails.yaml`, which the IAM guardrail reads too, so the check before merge and the deny in AWS always agree; [`policy/README.md`](policy/README.md) lists every rule and how to fix a failure. Every resource must carry the six cost tags (project, environment, owner, team, cost centre, managed by), every bucket must come from the secure module, KMS keys must rotate, and every Athena workgroup must cap the data one query can scan.
+- A cost estimate on every pull request that changes Terraform. Infracost (pinned and checksum-verified) prices the base branch and the change, and posts the difference as a comment. It's informational rather than required, because a cost increase can be the right decision and the reviewer makes it. An increase above $100 a month adds a `cost-review` label and a warning, routing it to whoever approves cost instead of blocking it; with a team, CODEOWNERS would require that approval. It fails closed: if any project can't be priced, it posts nothing instead of a misleading $0. Usage-based prices (S3 storage and requests) come from the assumptions in `infracost-usage.yml`. Infracost needs a free API key, stored as the `INFRACOST_API_KEY` repository secret.
 - No long-lived cloud keys: HCP Terraform authenticates to AWS with OIDC, and people sign in through IAM Identity Center.
 - GitHub Actions pinned to commit SHAs, because tags can be moved, as in the trivy-action supply-chain attack.
 - A guardrail policy denies expensive instance types, other regions and changes to cost controls, even for admins, and a monthly budget sends alerts.
@@ -228,7 +230,7 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Demo with Claude Desktop against Athena, released as v0.2.0
 - [ ] Lab 4: policy as code on every Terraform plan
   - [x] Part 1: Rego rules for cost tags, storage and cost guardrails, checked by Conftest on every pull request, with 19 unit tests and one shared file of approved values
-  - [ ] Part 2: a cost estimate on every pull request (Infracost)
+  - [x] Part 2: a cost estimate on every pull request (Infracost), failing closed if any project can't be priced
   - [ ] Part 3: every tool version pinned, release v0.3.0
 - [ ] Lab 5: forecasting and scheduled anomaly alerts
 - [ ] Lab 11: automated daily, weekly and monthly cost routines

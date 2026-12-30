@@ -1,0 +1,129 @@
+# Cost estimate on every pull request (Lab 4, part 2).
+#
+# Infracost prices the Terraform on the base branch and on the pull request, then
+# posts the monthly difference as a comment, so reviewers see what a change costs
+# before they approve it. It reads the .tf code; it doesn't run Terraform or need
+# AWS access. Pricing comes from Infracost's API, using the INFRACOST_API_KEY secret.
+#
+# It's informational, not a required check: a cost increase can be the right call,
+# and the reviewer decides. It fails only if the estimate itself can't be trusted.
+name: infracost
+
+on:
+  pull_request:
+    paths:
+      - "**/*.tf"
+      - "infracost.yml"
+      - "infracost-usage.yml"
+      - "policy/guardrails.yaml"
+      - ".github/workflows/infracost.yml"
+
+permissions:
+  contents: read
+  pull-requests: write # to post and update the cost comment
+  issues: write # to add or remove the cost-review label (labels use the issues API)
+
+jobs:
+  cost-estimate:
+    name: cost estimate (infracost)
+    runs-on: ubuntu-latest
+    env:
+      INFRACOST_VERSION: v0.10.54
+      INFRACOST_SHA256: 5345f721ec2df7b1ab851a3417906542b2379d01e6fd0f532a4f6d5361be529b
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+      # Above this monthly increase (USD), the pull request is labelled cost-review.
+      # It never blocks: a larger increase is routed to whoever approves cost, not refused.
+      COST_REVIEW_THRESHOLD: "100"
+    steps:
+      - name: check out the base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: install infracost (pinned, checksum verified)
+        run: |
+          curl -fsSL -o /tmp/infracost.tgz "https://github.com/infracost/infracost/releases/download/${INFRACOST_VERSION}/infracost-linux-amd64.tar.gz"
+          echo "${INFRACOST_SHA256}  /tmp/infracost.tgz" | sha256sum -c -
+          tar -xzf /tmp/infracost.tgz -C /tmp
+          sudo install /tmp/infracost-linux-amd64 /usr/local/bin/infracost
+          infracost --version
+
+      - name: check the API key is set
+        run: |
+          if [ -z "${INFRACOST_API_KEY}" ]; then
+            echo "::error::The INFRACOST_API_KEY secret is missing. Add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      # The base branch may not have the Infracost config yet (the first pull request
+      # adds it), so both sides use the pull request's copy. Same settings, fair comparison.
+      - name: price the base branch
+        run: |
+          cp head/infracost.yml head/infracost-usage.yml base/
+          cd base
+          infracost breakdown --config-file infracost.yml --format json --out-file /tmp/infracost-base.json
+
+      - name: price the pull request and compare
+        run: |
+          cd head
+          infracost diff --config-file infracost.yml --compare-to /tmp/infracost-base.json \
+            --format json --out-file /tmp/infracost-diff.json
+
+      # Fail closed: a project that errored (for example, the pricing API couldn't be
+      # reached) would otherwise show as $0, which looks like good news. Don't post that.
+      - name: check every project was priced
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          diff = json.load(open("/tmp/infracost-diff.json"))
+          bad = [p["name"] for p in diff["projects"] if p["metadata"].get("errors")]
+          for p in diff["projects"]:
+              for e in p["metadata"].get("errors") or []:
+                  print(f"::error::{p['name']}: {e['message'][:300]}")
+          if bad:
+              sys.exit(f"Infracost couldn't price: {', '.join(bad)}. The estimate isn't trustworthy, so no comment was posted.")
+          print("Every project priced:", ", ".join(p["name"] for p in diff["projects"]))
+          PY
+
+      - name: post the cost comment
+        run: |
+          infracost comment github --path /tmp/infracost-diff.json \
+            --repo "${GITHUB_REPOSITORY}" \
+            --github-token "${{ github.token }}" \
+            --pull-request "${{ github.event.pull_request.number }}" \
+            --behavior update
+
+      # Route, don't block: a big increase gets a cost-review label and a warning, so
+      # the cost owner reviews it. With a team, CODEOWNERS would require their approval.
+      - name: flag a large increase for cost review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          increase=$(python3 -c "import json; print(float(json.load(open('/tmp/infracost-diff.json')).get('diffTotalMonthlyCost') or 0))")
+          echo "Estimated monthly change: \$${increase} (review threshold: \$${COST_REVIEW_THRESHOLD})"
+          if python3 -c "import sys; sys.exit(0 if float('${increase}') > float('${COST_REVIEW_THRESHOLD}') else 1)"; then
+            echo "::warning::This change adds about \$${increase} a month, above the \$${COST_REVIEW_THRESHOLD} review threshold. Labelled cost-review: the cost owner should approve it."
+            gh label create cost-review --repo "${GITHUB_REPOSITORY}" --color D93F0B \
+              --description "Monthly cost increase above the review threshold" 2>/dev/null || true
+            gh pr edit "${PR}" --repo "${GITHUB_REPOSITORY}" --add-label cost-review
+          else
+            gh pr edit "${PR}" --repo "${GITHUB_REPOSITORY}" --remove-label cost-review 2>/dev/null || true
+          fi
+
+      - name: add the estimate to the job summary
+        run: |
+          {
+            echo '## Cost estimate'
+            echo '```'
+            infracost output --path /tmp/infracost-diff.json --format diff --no-color
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
