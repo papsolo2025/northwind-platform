@@ -60,10 +60,10 @@ moved {
 # Lifecycle rules (raw and athena-results)
 moved {
   from = aws_s3_bucket_lifecycle_configuration.raw
-  to   = module.bucket["raw"].aws_s3_bucket_lifecycle_configuration.this[0]
+  to   = module.bucket["raw"].aws_s3_bucket_lifecycle_configuration.this
 }
 
 moved {
   from = aws_s3_bucket_lifecycle_configuration.athena_results
-  to   = module.bucket["athena_results"].aws_s3_bucket_lifecycle_configuration.this[0]
+  to   = module.bucket["athena_results"].aws_s3_bucket_lifecycle_configuration.this
 }

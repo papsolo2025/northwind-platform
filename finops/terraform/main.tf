@@ -16,12 +16,13 @@ locals {
     }
 
     # Clean Parquet tables: rebuildable from raw, so no versioning or expiry.
+    # Its lifecycle rule only cleans up failed multipart uploads.
     curated = {
       name                               = "${local.prefix}-curated"
       versioning_enabled                 = false
       expiration_days                    = null
       noncurrent_version_expiration_days = null
-      lifecycle_rule_id                  = null
+      lifecycle_rule_id                  = "abort-incomplete-uploads"
     }
 
     # Query output is throwaway: delete it after 7 days (storage cost guardrail).

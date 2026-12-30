@@ -47,9 +47,10 @@ resource "aws_s3_bucket_versioning" "this" {
   }
 }
 
-# Created only when an expiry is asked for.
+# Every bucket gets a lifecycle rule: failed multipart uploads leave hidden parts
+# that are billed until deleted, so they're always cleaned up. Expiry rules are
+# added only where a bucket asks for them.
 resource "aws_s3_bucket_lifecycle_configuration" "this" {
-  count  = var.expiration_days != null || var.noncurrent_version_expiration_days != null ? 1 : 0
   bucket = aws_s3_bucket.this.id
 
   # Versioning must be on before rules about old versions apply.
@@ -92,4 +93,12 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
       error_message = "noncurrent_version_expiration_days needs versioning_enabled = true."
     }
   }
+}
+
+# This resource used to be created conditionally (count), at address this[0].
+# Moving it keeps the existing rules on raw and athena-results as they are,
+# instead of destroying and recreating them.
+moved {
+  from = aws_s3_bucket_lifecycle_configuration.this[0]
+  to   = aws_s3_bucket_lifecycle_configuration.this
 }
