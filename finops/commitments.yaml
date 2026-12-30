@@ -1,0 +1,43 @@
+# Commitment register (Lab 5d): the Reserved Instances, Savings Plans and Azure Reservations
+# Northwind holds. In a real company this comes from the providers' APIs or the procurement
+# record; here it is modelled. Reviewed in a pull request like any other change.
+#
+# There are no compute Savings Plans: all EC2 is on demand (gap G04). The database team bought
+# RDS Reserved Instances, and the Azure team came with a VM reservation from the acquisition.
+#
+# The `simulate` block is used only by the generator, to plant how each commitment is used.
+# The assistant never reads it: it measures utilization and coverage from the bill itself.
+commitments:
+  - id: ri-rds-r6g-data
+    provider: AWS
+    type: Reserved Instance
+    service: Amazon Relational Database Service
+    account: data-prod
+    family: db.r6g
+    term_months: 12
+    start: "2026-06-01"
+    end: "2027-05-31"
+    discount: 0.35
+    simulate: { share_of_family_cost: 0.90, utilization: 0.68 }   # sized before a downsize: under-used
+  - id: ri-rds-r6g-checkout
+    provider: AWS
+    type: Reserved Instance
+    service: Amazon Relational Database Service
+    account: checkout-prod
+    family: db.r6g
+    term_months: 12
+    start: "2026-06-01"
+    end: "2027-05-31"
+    discount: 0.35
+    simulate: { share_of_family_cost: 0.70, utilization: 0.99 }
+  - id: azr-vm-dsv5-analytics
+    provider: Microsoft
+    type: Reservation
+    service: Virtual Machines
+    account: nw-analytics-prod
+    family: Dsv5
+    term_months: 36
+    start: "2024-02-01"
+    end: "2027-01-31"
+    discount: 0.40
+    simulate: { share_of_family_cost: 0.85, utilization: 0.96 }   # expires soon: renewal decision

@@ -21,6 +21,64 @@ import pandas as pd
 import yaml
 
 PROD_WEEKEND_FACTOR = 0.85  # production traffic dips at weekends; non-prod should too, but doesn't (G10)
+COMMITMENTS = Path(__file__).resolve().parents[1] / "commitments.yaml"
+
+
+def split(row: dict, parts: list[tuple[float, dict]]) -> list[dict]:
+    """Split one row into parts by share, without drawing random numbers. The last part takes
+    the remainder, so the parts add up to exactly the row's cost. Each part is (share, changes)."""
+    out, used = [], 0.0
+    for i, (share, changes) in enumerate(parts):
+        cost = round(row["BilledCost"] * share, 6) if i < len(parts) - 1 else round(row["BilledCost"] - used, 6)
+        used += cost
+        out.append({**row, "BilledCost": cost, "EffectiveCost": cost, "ListCost": cost, **changes})
+    return out
+
+
+def enrich(row: dict, cfg: dict, commitments: dict) -> list[dict]:
+    """Lab 5d: compute families, commitments and Bedrock lines, all cost-preserving."""
+    svc, account = row["ServiceName"], row["SubAccountName"]
+    bedrock = cfg.get("bedrock")
+    if bedrock and svc == bedrock["carve_from"] and account in bedrock["accounts"]:
+        keep = [(1 - bedrock["share"], {})]
+        models = [(bedrock["share"] * share, {
+            "ServiceName": "Amazon Bedrock", "ServiceCategory": "AI and Machine Learning",
+            "x_UsageType": f"InvokeModel:{model}"}) for model, share in bedrock["models"].items()]
+        return split(row, keep + models)
+
+    families = (cfg.get("families") or {}).get(svc)
+    if not families:
+        return [row]
+    out = []
+    for part in split(row, [(share, {"x_UsageType": f"{row['x_UsageType'] or 'Usage'}:{fam}"})
+                            for fam, share in families.items()]):
+        fam = part["x_UsageType"].split(":", 1)[1]
+        c = commitments.get((account, svc, fam))
+        if not c:
+            out.append(part)
+            continue
+        # Part of this family's cost runs through the commitment: some of it used, some unused
+        # (paid for, nothing ran on it). The rest stays on demand. No-upfront commitments,
+        # so what's billed each day equals the effective (amortized) cost.
+        sim, d = c["simulate"], c["discount"]
+        committed = {"PricingCategory": "Committed", "CommitmentDiscountId": c["id"]}
+        pieces = split(part, [
+            (1 - sim["share_of_family_cost"], {}),
+            (sim["share_of_family_cost"] * sim["utilization"], committed),
+            (sim["share_of_family_cost"] * (1 - sim["utilization"]),
+             {**committed, "x_UsageType": f"UnusedCommitment:{fam}"}),
+        ])
+        pieces[1]["ListCost"] = round(pieces[1]["EffectiveCost"] / (1 - d), 6)  # what it would cost on demand
+        pieces[2]["ListCost"] = 0.0                                             # no usage behind it
+        out.extend(pieces)
+    return out
+
+
+def load_commitments(path: Path = COMMITMENTS) -> dict:
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text()) or {}
+    return {(c["account"], c["service"], c["family"]): c for c in data.get("commitments", [])}
 
 
 def build_accounts(teams: list[str]) -> list[dict]:
@@ -77,6 +135,8 @@ def generate(cfg: dict) -> tuple[pd.DataFrame, dict]:
     # Lab 15: fixes teams made (the savings ledger's rows). From its start date, the account's
     # service costs that much less a month, so the ledger's verification has a real step to find.
     savings = {(e["account"], e["service"]): e for e in cfg.get("savings_events") or []}
+    commitments = load_commitments()
+    products = cfg.get("products") or {}
 
     for mi in range(cfg["months"]):
         ym = add_months(cfg["start_month"], mi)
@@ -102,7 +162,9 @@ def generate(cfg: dict) -> tuple[pd.DataFrame, dict]:
                 tags = {"environment": env}
                 if tagged and team:
                     tags["owner"] = team
-                rows.append({
+                    if team in products:
+                        tags["product"] = products[team]
+                rows.extend(enrich({
                     "BillingAccountId": cfg["billing_account_id"],
                     "ProviderName": provider,
                     "SubAccountId": account_id,
@@ -121,7 +183,7 @@ def generate(cfg: dict) -> tuple[pd.DataFrame, dict]:
                     "RegionId": "us-west-2" if provider == "AWS" else "canadacentral",
                     "x_UsageType": usage_type,
                     "Tags": json.dumps(tags, sort_keys=True),
-                })
+                }, cfg, commitments))
 
         for ai, a in enumerate(accounts):
             acct_share = a["weight"] / total_weight

@@ -28,7 +28,8 @@ SELECT
     CAST(EffectiveCost AS DECIMAL(18, 6))                         AS effective_cost,
     CAST(ListCost AS DECIMAL(18, 6))                              AS list_cost,
     COALESCE(json_extract_string(Tags, '$.owner'), 'untagged')    AS owner,
-    COALESCE(json_extract_string(Tags, '$.environment'), 'untagged') AS environment
+    COALESCE(json_extract_string(Tags, '$.environment'), 'untagged') AS environment,
+    COALESCE(json_extract_string(Tags, '$.product'), 'untagged')  AS product
 FROM read_csv(?, header = true, all_varchar = true)
 """
 

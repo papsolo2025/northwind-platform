@@ -53,3 +53,33 @@ spike:
   start: "2026-11-18"
   days: 2
   multiplier: 3.0
+
+# ---------- Lab 5d: enrichment ----------
+# Applied after each row is generated, without drawing any random numbers: each row is split
+# into parts that add up to exactly its cost, with the same day and tags. So every total, team
+# figure, tag share and finding stays exactly as it was; only the detail underneath is richer.
+
+# Compute families, written into the usage type as "<usage type>:<family>", as AWS does.
+families:
+  "Amazon Elastic Compute Cloud": { m7g: 0.40, c7g: 0.30, r7g: 0.20, t3: 0.10 }
+  "Amazon Relational Database Service": { db.r6g: 0.80, db.m6g: 0.20 }
+  "Virtual Machines": { Dsv5: 0.70, Esv5: 0.30 }
+
+# Product tag, on rows that already carry an owner tag (the same tagging discipline).
+products:
+  checkout: web-store
+  catalog: web-store
+  search: web-store
+  payments: web-store
+  mobile: mobile-app
+  marketing: marketing-site
+  data: shared
+  platform: shared
+
+# Amazon Bedrock (FinOps for AI): part of each listed account's CloudWatch line becomes Bedrock
+# spend, split by model, so the totals don't move.
+bedrock:
+  carve_from: "Amazon CloudWatch"
+  share: 0.40
+  accounts: [search-prod, mobile-prod, marketing-prod, data-prod, checkout-prod]
+  models: { anthropic.claude-sonnet: 0.60, anthropic.claude-haiku: 0.25, amazon.titan-embed-text: 0.15 }

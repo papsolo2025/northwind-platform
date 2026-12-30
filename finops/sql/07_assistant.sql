@@ -48,3 +48,40 @@ SELECT item,
              / SUM(cost) OVER (), 1) AS cumulative_pct
 FROM cost
 ORDER BY cost DESC, item;
+
+-- name: commitment_utilization
+-- Lab 5d: each reservation or Savings Plan in the latest month. Used = cost of the usage it
+-- covered; unused = commitment paid for with nothing running on it; on_demand_equivalent = what
+-- the covered usage would have cost without it.
+SELECT commitment_discount_id,
+       provider_name,
+       service_name,
+       sub_account_name,
+       MAX(split_part(usage_type, ':', 2))                                                   AS family,
+       ROUND(SUM(CASE WHEN usage_type NOT LIKE 'UnusedCommitment:%' THEN effective_cost ELSE 0 END), 2) AS used_cost,
+       ROUND(SUM(CASE WHEN usage_type LIKE 'UnusedCommitment:%' THEN effective_cost ELSE 0 END), 2)     AS unused_cost,
+       ROUND(SUM(CASE WHEN usage_type NOT LIKE 'UnusedCommitment:%' THEN list_cost ELSE 0 END), 2)      AS on_demand_equivalent,
+       MAX(charge_date)                                                                      AS last_charge_date
+FROM northwind_curated
+WHERE commitment_discount_id IS NOT NULL
+  AND charge_month = (SELECT MAX(charge_month) FROM northwind_curated)
+GROUP BY commitment_discount_id, provider_name, service_name, sub_account_name
+ORDER BY commitment_discount_id;
+
+-- name: coverage_by_family
+-- Lab 5d: commitment coverage by compute and database family in the latest month: the share of
+-- on-demand-equivalent cost that a reservation or Savings Plan covered.
+SELECT provider_name,
+       service_name,
+       split_part(usage_type, ':', 2)                                                   AS family,
+       ROUND(SUM(list_cost), 2)                                                         AS on_demand_equivalent,
+       ROUND(SUM(CASE WHEN commitment_discount_id IS NOT NULL THEN list_cost ELSE 0 END), 2) AS covered,
+       ROUND(100.0 * SUM(CASE WHEN commitment_discount_id IS NOT NULL THEN list_cost ELSE 0 END)
+             / SUM(list_cost), 1)                                                       AS coverage_pct
+FROM northwind_curated
+WHERE usage_type LIKE '%:%'
+  AND usage_type NOT LIKE 'InvokeModel:%'
+  AND usage_type NOT LIKE 'UnusedCommitment:%'
+  AND charge_month = (SELECT MAX(charge_month) FROM northwind_curated)
+GROUP BY provider_name, service_name, split_part(usage_type, ':', 2)
+ORDER BY on_demand_equivalent DESC;
