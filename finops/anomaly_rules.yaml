@@ -1,0 +1,31 @@
+# Anomaly alert rules (Lab 5, part e). Changed in a reviewed pull request, like the budgets.
+#
+# Each rule is a false-alarm control: an alert nobody acts on teaches people to ignore alerts.
+# The control chart's own limits (3 standard deviations, $300, 8 days of history, weekdays
+# compared with weekdays) are in finops/sql/05_anomaly.sql#control_chart and repeated here
+# so the assistant can state them.
+control_chart:
+  sigmas: 3                # 1. statistical: outside the control limits, not a fixed percentage
+  min_dollars: 300         # 2. material: big enough to be worth someone's time
+  min_history_days: 8      # 3. enough history to know what normal is
+  same_day_type: true      # 4. seasonality: weekdays against weekdays, weekends against weekends
+group_consecutive_days: true  # 5. one incident, one alert: consecutive days are merged
+high_severity_dollars: 1000   #    an incident this size or more is high severity
+
+# 6. known events: planned load tests, launches, migrations. Every rule has an end date and a
+#    change reference, so nothing is silenced forever.
+suppress: []
+#  - { account: catalog-prod, service: "Amazon Elastic Compute Cloud", from: "2026-11-27",
+#      to: "2026-11-30", reason: "Black Friday scale-up, CHG-1042" }
+
+# 7. driver-aware: is spend growing faster than orders? The organization-wide check runs every
+#    month. Team-level checks stay off until tag coverage is high enough to trust: with too
+#    little tagged, a team's monthly change measures tagging, not usage.
+driver:
+  max_unit_cost_growth_pct: 2.0      # cost per 1,000 orders rising more than this a month
+  team_checks_min_tag_coverage_pct: 80
+
+# Where alerts go. A team's alerts go to the owner of the account's cost; accounts with no
+# owner tag go to the FinOps triage queue, so nothing is dropped.
+routing:
+  unowned: finops-triage
