@@ -93,13 +93,29 @@ jobs:
           print("Every project priced:", ", ".join(p["name"] for p in diff["projects"]))
           PY
 
+      # infracost comment exits 1 when a policy in the Infracost dashboard fails
+      # (its tag and FinOps checks). Those are advice here: the gate is our own
+      # policy (policy/), so they become warnings. Any other failure still fails.
       - name: post the cost comment
         run: |
+          set +e
           infracost comment github --path /tmp/infracost-diff.json \
             --repo "${GITHUB_REPOSITORY}" \
             --github-token "${{ github.token }}" \
             --pull-request "${{ github.event.pull_request.number }}" \
-            --behavior update
+            --behavior update > /tmp/comment.log 2>&1
+          code=$?
+          set -e
+          cat /tmp/comment.log
+          if [ "$code" -ne 0 ]; then
+            if grep -q "policy check failed" /tmp/comment.log; then
+              grep "policy check failed" /tmp/comment.log | sed 's/^ *- */::warning::Infracost advice: /'
+              echo "Infracost dashboard policies flagged the items above; treated as advice, not a failure."
+            else
+              echo "::error::infracost comment failed for a reason other than a policy check."
+              exit "$code"
+            fi
+          fi
 
       # Route, don't block: a big increase gets a cost-review label and a warning, so
       # the cost owner reviews it. With a team, CODEOWNERS would require their approval.
