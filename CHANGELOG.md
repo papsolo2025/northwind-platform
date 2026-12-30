@@ -17,6 +17,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `year_end_outlook` (Lab 5, part c+): budget at completion, estimate at completion (actual so far plus the average month for the months left), variance at completion and TCPI for each team over a budget period of up to 12 months, with untagged spend projected separately as unbudgeted.
 - `cost_pareto` (Lab 5, part c+): the services or accounts behind 80% of the latest month's cost, with new queries `pareto_by_service` and `pareto_by_account`.
 - `plan_budget` gains `reserve_pct` (default 5%, 0 to 20%), shown as its own line; `evaluate_investment` gains the benefit-cost ratio. `finops/tests/test_outlook.py`: 8 tests (137 in total).
+- `commitment_utilization` (Lab 5, part d): every Reserved Instance, Savings Plan and Azure Reservation in the latest month, with utilization, unused cost, net saving (on-demand equivalent minus everything paid) and days to expiry, plus coverage by compute and database family. Under 80% used or ending within 90 days gets an action. Measured from the bill; terms come from the new commitment register, `finops/commitments.yaml` (modelled). New queries `commitment_utilization` and `coverage_by_family`.
+- The generated bill is enriched (Lab 5, part d), with every row split so its parts add up to exactly its cost: compute and database families in the usage type (`BoxUsage:m7g`, `InstanceUsage:db.r6g`), two RDS Reserved Instances and an Azure VM reservation, a `product` tag, and Amazon Bedrock lines by model. Invoice totals, team spend, tag coverage and every finding are unchanged. The curated table gains a `product` column. `finops/tests/test_commitments.py`: 10 tests (147 in total).
 
 ## [0.3.0] - 2026-12-30
 

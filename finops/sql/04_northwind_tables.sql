@@ -54,6 +54,7 @@ SELECT
   CAST(listcost AS decimal(18, 6))                                   AS list_cost,
   COALESCE(json_extract_scalar(tags, '$.owner'), 'untagged')         AS owner,
   COALESCE(json_extract_scalar(tags, '$.environment'), 'untagged')   AS environment,
+  COALESCE(json_extract_scalar(tags, '$.product'), 'untagged')       AS product,
   date_format(CAST(chargeperiodstart AS timestamp), '%Y-%m')         AS charge_month  -- partition column last
 FROM finops.northwind_raw;
 

@@ -38,6 +38,8 @@ INSTRUCTIONS = """You answer cloud cost questions for Northwind, using these too
 - Savings are estimates to validate with the owning team, not results.
 - Budgets in budget_vs_actual are modelled. Budget plans rest on stated assumptions: say them.
 - Business cases: never invent the upfront cost or running cost; ask, or say the figure assumes none.
+- Commitments: utilization and coverage come from the bill. Never call a commitment a saving
+  without its utilization, and flag renewals before the end date.
 - Year-end outlooks and commitment decisions rest on stated assumptions (the pace so far, the
   scenarios, the discounts): say them, and say the answer changes if they do.
 - Forecasts are projections: give the range, the method and the growth rates, never
@@ -180,6 +182,13 @@ def build_server(tools: FinOpsTools) -> MCPServer:
         default: grows 20% (0.3), stays the same (0.5), falls 30% (0.2). Discounts are assumptions."""
         return guarded(tools.commitment_decision, scenarios, one_year_discount_pct,
                        three_year_discount_pct, max_monthly_loss)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def commitment_utilization() -> dict:
+        """Reservations and Savings Plans already bought (AWS and Azure): utilization, unused cost,
+        net saving, renewals due within 90 days and commitments under 80% used, plus coverage by
+        compute and database family. Measured from the bill; end dates from the commitment register."""
+        return guarded(tools.commitment_utilization)
 
     @mcp.tool(annotations=READ_ONLY)
     def describe_data() -> dict:

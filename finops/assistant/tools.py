@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finops.assistant import schema
-from finops.assistant import budget, business_case, decision
+from finops.assistant import budget, business_case, commitments, decision
 from finops.assistant.forecast import RELIABLE_MONTHS, project
 from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
@@ -458,6 +458,46 @@ class FinOpsTools:
                       "- commitment x (1 - discount); EMV = sum of probability x saving; the recommendation "
                       "is the best EMV whose worst case is within the risk threshold",
             **d,
+        }
+        return answer
+
+    def commitment_utilization(self) -> dict:
+        """Reservations and Savings Plans already bought: utilization, waste, renewals, and coverage by family."""
+        self._require_trusted_data()
+        u = self._query(ASSISTANT, "commitment_utilization")
+        cov = self._query(ASSISTANT, "coverage_by_family")
+        as_of = max((date.fromisoformat(r["last_charge_date"]) for r in u["rows"]), default=None)
+        if as_of is None:
+            raise commitments.ForecastRejected("No reservations or Savings Plans in the latest month's bill.")
+        a = commitments.analyse(u["rows"], commitments.load_register(), as_of)
+        money = lambda v: f"-${-v:,.0f}" if v < 0 else f"${v:,.0f}"  # noqa: E731
+        lines = "; ".join(
+            f"{c['id']} ({c['type']}, {c['family']}, {c['account']}): {c['utilization_pct']}% used, "
+            f"{money(c['unused_cost'])} unused, net saving {money(c['net_saving'])}"
+            for c in a["commitments"])
+        actions = " ".join(f"{c['id']}: {'; '.join(c['actions'])}." for c in a["commitments"]
+                           if c["actions"] != ["healthy: no action"])
+        rows = cov["rows"]
+        uncovered = [r for r in rows if r["coverage_pct"] == 0]
+        summary = (
+            f"Commitments in the latest month: {lines}. Unused commitment cost {money(a['total_unused_cost'])} "
+            "(paid for, nothing ran on it). "
+            + (actions + " " if actions else "")
+            + "Coverage by family: " + ", ".join(
+                f"{r['service_name'].replace('Amazon ', '')} {r['family']} {r['coverage_pct']}%" for r in rows) + ". "
+            + (f"{len(uncovered)} of {len(rows)} families have no commitment at all; for steady EC2, "
+               "commitment_decision sizes a Savings Plan. " if uncovered else "")
+            + "Utilization and coverage are measured from the bill; terms and end dates come from the "
+              "commitment register (finops/commitments.yaml, modelled)."
+        )
+        answer = self._answer("How well are our reservations and Savings Plans used?", summary, [u, cov])
+        answer["derived"] = {
+            "source": "finops/assistant/commitments.py, from the two queries in results and finops/commitments.yaml",
+            "method": "utilization = used / (used + unused); net saving = on-demand equivalent of the covered "
+                      "usage - everything paid for the commitment; coverage = covered on-demand-equivalent cost "
+                      "/ all on-demand-equivalent cost, by family",
+            "as_of": as_of.isoformat(),
+            **a,
         }
         return answer
 
