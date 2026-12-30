@@ -106,7 +106,22 @@ Each stage in plain terms, with the technical detail underneath.
 - A cost estimate on every pull request that changes Terraform. Infracost (pinned and checksum-verified) prices the base branch and the change, and posts the difference as a comment. It's informational rather than required, because a cost increase can be the right decision and the reviewer makes it. An increase above $100 a month adds a `cost-review` label and a warning, routing it to whoever approves cost instead of blocking it; with a team, CODEOWNERS would require that approval. It fails closed: if any project can't be priced, it posts nothing instead of a misleading $0. Policies set in the Infracost dashboard are shown as warnings, not failures: the gate is the repository's own policy in `policy/`, so there's one source of truth. Usage-based prices (S3 storage and requests) come from the assumptions in `infracost-usage.yml`. Infracost needs a free API key, stored as the `INFRACOST_API_KEY` repository secret.
 - No long-lived cloud keys: HCP Terraform authenticates to AWS with OIDC, and people sign in through IAM Identity Center.
 - GitHub Actions pinned to commit SHAs, because tags can be moved, as in the trivy-action supply-chain attack.
+- Every tool pinned and verified. Each binary the dev container and CI download (k3d, Kyverno, kubeconform, OPA, Conftest, k6, Argo Rollouts, Infracost) is pinned to a version and checked against the SHA-256 its project publishes; a mismatch stops the build. The dev container features and the tools they install are pinned to exact versions, and both base images are pinned by digest, so nothing changes without a reviewed pull request.
 - A guardrail policy denies expensive instance types, other regions and changes to cost controls, even for admins, and a monthly budget sends alerts.
+
+## How it's tested
+
+65 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+
+| Tests | What they prove |
+| --- | --- |
+| [Data and findings](finops/tests/test_data.py) (14) | The bill is realistic and repeatable; every finding comes out right; the anomaly check finds only the planted spike; the quality gate fails on a wrong invoice total, a missing month and missing rows |
+| [Assistant](finops/tests/test_assistant.py) (13) | Right answers, with the SQL and source attached; refusal when the data fails the gate; read-only tools, tested over real MCP calls; clear errors with account numbers masked |
+| [Query guard](finops/tests/test_query_guard.py) (19) | Only single read-only queries on approved tables; every other kind of query refused, one test each; at most 200 rows |
+| [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
+| [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
+
+The policy has its own 19 unit tests (`conftest verify`), and the Athena results were checked against DuckDB with `run_report.py` and `run_eval.py --athena`.
 
 ## Getting started
 
@@ -228,11 +243,11 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part 1: eight fixed tools, quality gate before every answer, 10 tests
   - [x] Part 2: guarded read-only query tool, data descriptions, 12 evaluation questions with 42 checks
   - [x] Demo with Claude Desktop against Athena, released as v0.2.0
-- [ ] Lab 4: policy as code on every Terraform plan
+- [x] Lab 4: policy as code on every Terraform plan
   - [x] Part 1: Rego rules for cost tags, storage and cost guardrails, checked by Conftest on every pull request, with 19 unit tests and one shared file of approved values
   - [x] Part 2: a cost estimate on every pull request (Infracost), failing closed if any project can't be priced
-  - [ ] Part 3: every tool version pinned, release v0.3.0
-- [ ] Lab 5: forecasting and scheduled anomaly alerts
+  - [x] Part 3: every tool and image pinned and checksum-verified, release v0.3.0
+- [ ] Lab 5: forecasting, budgets and business cases (NPV, IRR, payback), and anomaly alerts measured against orders and routed to the owning team
 - [ ] Lab 11: automated daily, weekly and monthly cost routines
 
 ## Design decisions
