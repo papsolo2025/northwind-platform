@@ -13,6 +13,7 @@ TOOL_NAMES = {
     "data_quality", "monthly_spend", "cost_by_team", "spend_by_cloud",
     "unit_cost", "tag_coverage", "savings_opportunities", "cost_anomalies",
     "describe_data", "run_query", "forecast_spend", "budget_vs_actual", "plan_budget",
+    "evaluate_investment",
 }
 
 
@@ -37,7 +38,7 @@ def test_gate_passes_on_good_data(tools):
 
 
 def test_every_answer_shows_its_sql_and_source(tools):
-    for name in TOOL_NAMES - {"data_quality", "describe_data", "run_query"}:
+    for name in TOOL_NAMES - {"data_quality", "describe_data", "run_query", "evaluate_investment"}:
         answer = getattr(tools, name)()
         assert answer["summary"] and answer["data_quality"] == "passed 11 of 11 checks"
         for result in answer["results"]:

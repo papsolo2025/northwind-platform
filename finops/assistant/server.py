@@ -37,6 +37,7 @@ INSTRUCTIONS = """You answer cloud cost questions for Northwind, using these too
 - If a tool says the data failed its quality checks, say so and give no figures.
 - Savings are estimates to validate with the owning team, not results.
 - Budgets in budget_vs_actual are modelled. Budget plans rest on stated assumptions: say them.
+- Business cases: never invent the upfront cost or running cost; ask, or say the figure assumes none.
 - Forecasts are projections: give the range, the method and the growth rates, never
   a single number as if it were certain.
 - Northwind is an illustrative company, so the figures are modelled."""
@@ -140,6 +141,17 @@ def build_server(tools: FinOpsTools) -> MCPServer:
         the latest month, or give a target to see what an efficiency goal is worth. Shows the
         saving against cost per order rising at its current rate."""
         return guarded(tools.plan_budget, months, order_growth_pct, target_cost_per_1000)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def evaluate_investment(finding: str | None = None, monthly_saving: float | None = None,
+                            upfront_cost: float = 0.0, months: int = 36, monthly_running_cost: float = 0.0,
+                            discount_rate_pct: float = 8.0) -> dict:
+        """Business case for a saving: NPV, IRR, payback and ROI. Give either a finding whose
+        monthly saving comes from the data (savings_plan, schedule, nat_endpoint) or your own
+        monthly_saving. upfront_cost, monthly_running_cost, months (1-60) and the yearly
+        discount_rate_pct (default 8) are inputs: ask the user for them rather than guessing."""
+        return guarded(tools.evaluate_investment, finding, monthly_saving, upfront_cost, months,
+                       monthly_running_cost, discount_rate_pct)
 
     @mcp.tool(annotations=READ_ONLY)
     def describe_data() -> dict:
