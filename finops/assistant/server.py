@@ -124,11 +124,13 @@ def build_server(tools: FinOpsTools) -> MCPServer:
         return guarded(tools.cost_anomalies)
 
     @mcp.tool(annotations=READ_ONLY)
-    def forecast_spend(months: int = 3) -> dict:
+    def forecast_spend(months: int = 3, by: str | None = None) -> dict:
         """Projected spend for the next 1 to 12 months, as a range. Driver-based: orders x cost per
         1,000 orders. Low end: cost per order held at today's level. High end: current trends
-        continue. The gap is what the rising unit cost adds. Beyond 3 months it is indicative only."""
-        return guarded(tools.forecast_spend, months)
+        continue. The gap is what the rising unit cost adds. Beyond 3 months it is indicative only.
+        by="team" or by="product" gives the same projection for each team or product, with
+        untagged spend as its own line."""
+        return guarded(tools.forecast_spend, months, by)
 
     @mcp.tool(annotations=READ_ONLY)
     def budget_vs_actual(month: str | None = None) -> dict:

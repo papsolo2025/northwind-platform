@@ -78,3 +78,35 @@ def project(history: list[dict], months: int) -> dict:
         "efficiency_gap": round(high - low, 2),
         "indicative_only": months > RELIABLE_MONTHS or len(history) < RELIABLE_MONTHS,
     }
+
+
+def project_by(spend_rows: list[dict], key: str, unit_rows: list[dict], months: int) -> dict:
+    """The same driver-based projection for each team or product. spend_rows: charge_month,
+    <key>, effective_cost. unit_rows: the unit_cost query (charge_month, orders). Every group
+    shares the company's orders, its business driver; each has its own cost per 1,000 orders.
+    When a group's cost per order is falling, "trends continue" is the low end, so each range
+    is reported as low and high whichever way it runs."""
+    orders = {r["charge_month"]: r["orders"] for r in unit_rows}
+    groups: dict[str, list[dict]] = {}
+    for r in spend_rows:
+        groups.setdefault(r[key], []).append(
+            {"charge_month": r["charge_month"], "spend": r["effective_cost"], "orders": orders[r["charge_month"]]})
+    out = []
+    for name, history in sorted(groups.items()):
+        history.sort(key=lambda h: h["charge_month"])
+        if len(history) < 2 or any(h["spend"] <= 0 for h in history):
+            continue  # too little history to project: left out, and listed below
+        p = project(history, months)
+        out.append({
+            key: name,
+            "low": min(p["total_low"], p["total_high"]),
+            "high": max(p["total_low"], p["total_high"]),
+            "latest_month_spend": history[-1]["spend"],
+            "cost_per_1000_orders": p["latest_cost_per_1000_orders"],
+            "unit_cost_growth_per_month": p["unit_cost_growth_per_month"],
+            "indicative_only": p["indicative_only"],
+        })
+    skipped = sorted(set(groups) - {g[key] for g in out})
+    return {"groups": out, "skipped": skipped,
+            "total_low": round(sum(g["low"] for g in out), 2),
+            "total_high": round(sum(g["high"] for g in out), 2)}

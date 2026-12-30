@@ -85,3 +85,11 @@ WHERE usage_type LIKE '%:%'
   AND charge_month = (SELECT MAX(charge_month) FROM northwind_curated)
 GROUP BY provider_name, service_name, split_part(usage_type, ':', 2)
 ORDER BY on_demand_equivalent DESC;
+
+-- name: spend_by_product
+-- Effective spend by product tag and month, for product-level forecasts. Untagged is its own line.
+SELECT charge_month, product,
+       ROUND(SUM(effective_cost), 0) AS effective_cost
+FROM northwind_curated
+GROUP BY charge_month, product
+ORDER BY charge_month, product;

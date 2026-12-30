@@ -17,7 +17,7 @@ from pathlib import Path
 
 from finops.assistant import schema
 from finops.assistant import anomaly, budget, business_case, commitments, decision
-from finops.assistant.forecast import RELIABLE_MONTHS, project
+from finops.assistant.forecast import RELIABLE_MONTHS, project, project_by
 from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
 from finops.quality.check_quality import run_checks
@@ -202,8 +202,11 @@ class FinOpsTools:
                 for row in rows) + "."
         return self._answer("Were there any unusual cost spikes?", summary, [r])
 
-    def forecast_spend(self, months: int = 3) -> dict:
-        """Driver-based projection: orders x cost per 1,000 orders, as a low-high range."""
+    def forecast_spend(self, months: int = 3, by: str | None = None) -> dict:
+        """Driver-based projection: orders x cost per 1,000 orders, as a low-high range; for the
+        whole company, or for each team or product."""
+        if by is not None:
+            return self._forecast_by(months, by)
         self._require_trusted_data()
         r = self._query(CLOUD, "unit_cost")
         f = project(r["rows"], months)
@@ -233,6 +236,46 @@ class FinOpsTools:
         }
         answer = self._answer(f"What will we spend over the next {months} month(s)?", summary, [r])
         answer["derived"] = derived
+        return answer
+
+    def _forecast_by(self, months: int, by: str) -> dict:
+        if by not in ("team", "product"):
+            raise budget.ForecastRejected("Forecast by 'team' or 'product', or leave it out for the whole company.")
+        self._require_trusted_data()
+        unit = self._query(CLOUD, "unit_cost")
+        key, query = ("owner", "spend_by_team") if by == "team" else ("product", "spend_by_product")
+        spend = self._query(ASSISTANT, query)
+        tags = self._query(GAPS, "g01_allocation")
+        f = project_by(spend["rows"], key, unit["rows"], months)
+        company = project(unit["rows"], months)
+        coverage = tags["rows"][0]["pct_allocated"]
+        named = [g for g in f["groups"] if g[key] != "untagged"]
+        untagged = next((g for g in f["groups"] if g[key] == "untagged"), None)
+        summary = (
+            f"Projected spend by {by} for the next {months} month(s), as low to high: "
+            + "; ".join(f"{g[key]} ${g['low']:,.0f} to ${g['high']:,.0f}" for g in named)
+            + (f"; untagged ${untagged['low']:,.0f} to ${untagged['high']:,.0f}" if untagged else "")
+            + f". Together ${f['total_low']:,.0f} to ${f['total_high']:,.0f}, against "
+              f"${min(company['total_low'], company['total_high']):,.0f} to "
+              f"${max(company['total_low'], company['total_high']):,.0f} for the company as a whole: "
+              f"each {by} has its own trend, so the sum differs a little. "
+            f"Only {coverage}% of cost carries an owner tag, so {by} figures cover tagged spend; the rest "
+            f"is projected as untagged, and with this little tagged, a {by}'s month-to-month change partly "
+            "measures tagging. Tagging is what makes these forecasts sharper. Method: orders x each "
+            f"{by}'s cost per 1,000 orders."
+        )
+        if months > RELIABLE_MONTHS:
+            summary += f" Beyond {RELIABLE_MONTHS} months it is indicative only."
+        answer = self._answer(f"What will each {by} spend over the next {months} month(s)?", summary,
+                              [unit, spend, tags])
+        answer["derived"] = {
+            "source": "finops/assistant/forecast.py (project_by), from the queries in results",
+            "method": f"for each {by}: the company's orders x that {by}'s cost per 1,000 orders, low end held "
+                      "at the latest month, high end with its trend continuing (or the other way round when "
+                      "its cost per order is falling)",
+            "tag_coverage_pct": coverage,
+            **f,
+        }
         return answer
 
     def budget_vs_actual(self, month: str | None = None) -> dict:
