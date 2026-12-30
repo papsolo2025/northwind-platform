@@ -93,3 +93,14 @@ SELECT charge_month, product,
 FROM northwind_curated
 GROUP BY charge_month, product
 ORDER BY charge_month, product;
+
+-- name: ai_spend
+-- FinOps for AI: Amazon Bedrock spend by month, team (owner tag) and model.
+SELECT charge_month,
+       owner,
+       split_part(usage_type, ':', 2) AS model,
+       ROUND(SUM(effective_cost), 2)  AS effective_cost
+FROM northwind_curated
+WHERE service_name = 'Amazon Bedrock'
+GROUP BY charge_month, owner, split_part(usage_type, ':', 2)
+ORDER BY charge_month, owner, model;

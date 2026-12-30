@@ -43,6 +43,7 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - An AI FinOps assistant, built as an MCP server, that answers cost questions only from checked data, with its SQL attached to every answer
 - Business cases for every saving: NPV, IRR, payback, ROI and the benefit-cost ratio, with the saving taken from the data and the costs and cost of capital as stated inputs
 - Anomaly alerts built as a framework, not a dashboard: a control chart per account and service, consecutive days merged into one incident, known events suppressed, each incident routed to the owning team and checked against orders, with Datadog-ready event payloads
+- FinOps for AI: Amazon Bedrock spend by model and team, its cost per 1,000 orders, estimated tokens, and the saving from routing routine work to a smaller model
 - Commitment management across AWS and Azure: utilization and unused cost for each Reserved Instance, Savings Plan and Azure Reservation, coverage by compute and database family, and renewals flagged 90 days ahead
 - A decision tree for Savings Plans: each commitment option against usage growing, staying or falling, with its expected monetary value and worst case, and a recommendation that stays within the risk threshold
 - A year-end outlook in project-finance terms: estimate at completion, variance at completion and the spending pace each team needs to finish on budget
@@ -119,7 +120,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-162 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+167 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -134,6 +135,7 @@ Each stage in plain terms, with the technical detail underneath.
 | [Commitments](finops/tests/test_commitments.py) (10) | The enriched bill keeps the invoice totals to the cent; utilization, net saving and renewal windows on simple numbers; an under-used commitment can lose money; unregistered and unbilled commitments flagged; Northwind's under-used RI and expiring Azure reservation found; EC2 still 0% covered |
 | [Anomaly alerts](finops/tests/test_anomaly.py) (9) | Consecutive days become one incident; known events suppressed; routing to the owner or to triage; severity; demand can explain a small rise; the driver check and the team-check switch; Datadog payload shape; Northwind's planted spike found, and nothing else; tested over real MCP calls |
 | [Forecast by team and product](finops/tests/test_forecast_by.py) (6) | Each group's projection matches a single projection; a falling unit cost still gives low below high; groups with too little history are listed, not guessed; Northwind's teams and products, untagged included; tested over real MCP calls |
+| [FinOps for AI](finops/tests/test_ai_spend.py) (5) | The routing saving and token estimates on simple numbers; the routine share can be changed and is checked; a model with no price is refused; Northwind's Bedrock spend; tested over real MCP calls |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
 
@@ -152,7 +154,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 162 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 167 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
