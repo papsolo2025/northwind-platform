@@ -191,6 +191,14 @@ def build_server(tools: FinOpsTools) -> MCPServer:
         return guarded(tools.commitment_utilization)
 
     @mcp.tool(annotations=READ_ONLY)
+    def anomaly_alerts(datadog: bool = False) -> dict:
+        """Cost anomalies as incidents to act on: a control chart per account and service (3 standard
+        deviations and $300 above normal, weekdays against weekdays), consecutive days merged, known
+        events suppressed, each routed to the owning team and checked against order growth; plus a
+        monthly check of cost per 1,000 orders. datadog=true adds Datadog event payloads (not sent)."""
+        return guarded(tools.anomaly_alerts, datadog)
+
+    @mcp.tool(annotations=READ_ONLY)
     def describe_data() -> dict:
         """Tables and columns available to run_query, what each column means, and tips. Call this
         before writing a query."""

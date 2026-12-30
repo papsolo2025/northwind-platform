@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finops.assistant import schema
-from finops.assistant import budget, business_case, commitments, decision
+from finops.assistant import anomaly, budget, business_case, commitments, decision
 from finops.assistant.forecast import RELIABLE_MONTHS, project
 from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
@@ -499,6 +499,48 @@ class FinOpsTools:
             "as_of": as_of.isoformat(),
             **a,
         }
+        return answer
+
+    def anomaly_alerts(self, datadog: bool = False) -> dict:
+        """Control-chart anomalies grouped into incidents, routed by team, checked against orders."""
+        self._require_trusted_data()
+        cc = self._query(ANOMALY, "control_chart")
+        owners = self._query(ANOMALY, "account_owner")
+        unit = self._query(CLOUD, "unit_cost")
+        tags = self._query(GAPS, "g01_allocation")
+        rules = anomaly.load_rules()
+        a = anomaly.build_alerts(cc["rows"], {r["sub_account_name"]: r["owner"] for r in owners["rows"]},
+                                 unit["rows"], tags["rows"][0]["pct_allocated"], rules)
+        dc = a["driver_check"]
+        if a["alerts"]:
+            body = " ".join(f"{i + 1}. {x['severity'].upper()}, to {x['route_to']}: {x['explanation']}"
+                            for i, x in enumerate(a["alerts"]))
+            head = f"{len(a['alerts'])} incident(s). {body}"
+        else:
+            head = "No incidents: no account and service went outside its control limits."
+        summary = (
+            head
+            + (f" {len(a['suppressed'])} suppressed as known events." if a["suppressed"] else "")
+            + f" Driver check: cost per 1,000 orders {dc['unit_cost_growth_pct']:+.1f}% this month against "
+              f"orders {dc['orders_growth_pct']:+.1f}%"
+            + (f", above the {dc['limit_pct']:g}% limit: spend is outgrowing demand (to {dc['route_to']})."
+               if dc["alert"] else ", within the limit.")
+            + f" Team-level driver checks are {dc['team_checks']}."
+            + " Limits: 3 standard deviations and $300 above normal, weekdays compared with weekdays."
+        )
+        answer = self._answer("Are there any cost anomalies to act on?", summary, [cc, owners, unit, tags])
+        answer["derived"] = {
+            "source": "finops/assistant/anomaly.py with finops/anomaly_rules.yaml, from the queries in results",
+            "method": "control chart per account and service; consecutive days grouped; known events suppressed; "
+                      "routed to the account's main owner tag; checked against order growth",
+            **a,
+        }
+        if datadog:
+            answer["derived"]["datadog_events"] = {
+                "dry_run": True,
+                "note": "Payloads for the Datadog Events API. Nothing was sent: posting them is a pipeline's job.",
+                "events": [anomaly.to_datadog_event(x) for x in a["alerts"]],
+            }
         return answer
 
     def describe_data(self) -> dict:

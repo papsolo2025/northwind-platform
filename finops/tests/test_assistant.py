@@ -14,7 +14,7 @@ TOOL_NAMES = {
     "unit_cost", "tag_coverage", "savings_opportunities", "cost_anomalies",
     "describe_data", "run_query", "forecast_spend", "budget_vs_actual", "plan_budget",
     "evaluate_investment", "year_end_outlook", "cost_pareto", "commitment_decision",
-    "commitment_utilization",
+    "commitment_utilization", "anomaly_alerts",
 }
 
 

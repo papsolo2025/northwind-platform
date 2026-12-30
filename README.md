@@ -42,6 +42,7 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - Unit economics: cloud cost per 1,000 orders each month, set against order growth (spend grew 8.5% while orders grew 3.0%)
 - An AI FinOps assistant, built as an MCP server, that answers cost questions only from checked data, with its SQL attached to every answer
 - Business cases for every saving: NPV, IRR, payback, ROI and the benefit-cost ratio, with the saving taken from the data and the costs and cost of capital as stated inputs
+- Anomaly alerts built as a framework, not a dashboard: a control chart per account and service, consecutive days merged into one incident, known events suppressed, each incident routed to the owning team and checked against orders, with Datadog-ready event payloads
 - Commitment management across AWS and Azure: utilization and unused cost for each Reserved Instance, Savings Plan and Azure Reservation, coverage by compute and database family, and renewals flagged 90 days ahead
 - A decision tree for Savings Plans: each commitment option against usage growing, staying or falling, with its expected monetary value and worst case, and a recommendation that stays within the risk threshold
 - A year-end outlook in project-finance terms: estimate at completion, variance at completion and the spending pace each team needs to finish on budget
@@ -118,7 +119,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-147 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+156 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -131,6 +132,7 @@ Each stage in plain terms, with the technical detail underneath.
 | [Decision tree](finops/tests/test_decision.py) (15) | Expected monetary value against textbook trees, including a nested decision; probabilities must add up to 1; a commitment above usage shows as waste; a fall is likelier over three years; the risk threshold rules out an option whose worst case loses money; tested over real MCP calls |
 | [Year-end outlook and Pareto](finops/tests/test_outlook.py) (8) | EAC, VAC and TCPI on simple known numbers; no TCPI once the period is over; the reserve is its own line; the benefit-cost ratio; Pareto rows add up to 100% and are sorted |
 | [Commitments](finops/tests/test_commitments.py) (10) | The enriched bill keeps the invoice totals to the cent; utilization, net saving and renewal windows on simple numbers; an under-used commitment can lose money; unregistered and unbilled commitments flagged; Northwind's under-used RI and expiring Azure reservation found; EC2 still 0% covered |
+| [Anomaly alerts](finops/tests/test_anomaly.py) (9) | Consecutive days become one incident; known events suppressed; routing to the owner or to triage; severity; demand can explain a small rise; the driver check and the team-check switch; Datadog payload shape; Northwind's planted spike found, and nothing else; tested over real MCP calls |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
 
@@ -149,7 +151,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 147 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 156 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -260,13 +262,13 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part 1: Rego rules for cost tags, storage and cost guardrails, checked by Conftest on every pull request, with 19 unit tests and one shared file of approved values
   - [x] Part 2: a cost estimate on every pull request (Infracost), failing closed if any project can't be priced
   - [x] Part 3: every tool and image pinned and checksum-verified, release v0.3.0
-- [ ] Lab 5: forecasting, budgets, business cases (NPV, IRR, payback) and commitment decisions, and anomaly alerts measured against orders and routed to the owning team
+- [x] Lab 5: forecasting, budgets, business cases (NPV, IRR, payback) and commitment decisions, and anomaly alerts measured against orders and routed to the owning team
   - [x] Part a: driver-based spend forecast (orders x cost per 1,000 orders) as a range, with its limits stated
   - [x] Part b: budgets: a driver-based budget plan and budget vs actual by team
   - [x] Part c: business cases: NPV, IRR, payback and ROI for savings options
   - [x] Part c+: project-finance metrics: year-end outlook (EAC, VAC, TCPI), benefit-cost ratio, budget reserve, Pareto analysis, and a decision tree (EMV) for Savings Plans
   - [x] Part d: commitments: RI, Savings Plan and Azure Reservation utilization, coverage by family, renewals; the bill gains compute families, a product tag and Amazon Bedrock lines, with every total unchanged
-  - [ ] Part e: anomaly alerts measured against orders, routed by team
+  - [x] Part e: anomaly alerts: control charts, incidents routed by team, false-alarm controls, a driver check against orders, Datadog event payloads
 - [ ] Lab 11: automated daily, weekly and monthly cost routines
 
 ## Design decisions
