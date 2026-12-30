@@ -48,7 +48,7 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - A year-end outlook in project-finance terms: estimate at completion, variance at completion and the spending pace each team needs to finish on budget
 - A Pareto view of the 80/20: the few services or accounts behind most of the cost
 - Budgets: each team's spend against its budget (over, at risk, on track), with untagged spend shown as unbudgeted, and a driver-based budget plan, with a reserve as its own line, that shows what an efficiency target is worth
-- A spend forecast built on the business driver: orders times cost per 1,000 orders, given as a range, with the cost of the rising unit cost shown as the gap
+- A spend forecast built on the business driver: orders times cost per 1,000 orders, given as a range, with the cost of the rising unit cost shown as the gap, for the whole company or for each team or product
 - Infrastructure in Terraform, run through HCP Terraform with OIDC, so no cloud keys are stored anywhere
 - Policy as code: Rego rules, run by Conftest on every pull request, block untagged resources, buckets outside the secure module, keys without rotation and Athena workgroups without a scan limit
 - A cost estimate on every pull request: Infracost prices the Terraform before and after the change and posts the monthly difference as a comment, so reviewers see what a change costs before they approve it
@@ -119,7 +119,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-156 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+162 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -133,6 +133,7 @@ Each stage in plain terms, with the technical detail underneath.
 | [Year-end outlook and Pareto](finops/tests/test_outlook.py) (8) | EAC, VAC and TCPI on simple known numbers; no TCPI once the period is over; the reserve is its own line; the benefit-cost ratio; Pareto rows add up to 100% and are sorted |
 | [Commitments](finops/tests/test_commitments.py) (10) | The enriched bill keeps the invoice totals to the cent; utilization, net saving and renewal windows on simple numbers; an under-used commitment can lose money; unregistered and unbilled commitments flagged; Northwind's under-used RI and expiring Azure reservation found; EC2 still 0% covered |
 | [Anomaly alerts](finops/tests/test_anomaly.py) (9) | Consecutive days become one incident; known events suppressed; routing to the owner or to triage; severity; demand can explain a small rise; the driver check and the team-check switch; Datadog payload shape; Northwind's planted spike found, and nothing else; tested over real MCP calls |
+| [Forecast by team and product](finops/tests/test_forecast_by.py) (6) | Each group's projection matches a single projection; a falling unit cost still gives low below high; groups with too little history are listed, not guessed; Northwind's teams and products, untagged included; tested over real MCP calls |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
 
@@ -151,7 +152,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 156 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 162 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -263,7 +264,7 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part 2: a cost estimate on every pull request (Infracost), failing closed if any project can't be priced
   - [x] Part 3: every tool and image pinned and checksum-verified, release v0.3.0
 - [x] Lab 5: forecasting, budgets, business cases (NPV, IRR, payback) and commitment decisions, and anomaly alerts measured against orders and routed to the owning team
-  - [x] Part a: driver-based spend forecast (orders x cost per 1,000 orders) as a range, with its limits stated
+  - [x] Part a: driver-based spend forecast (orders x cost per 1,000 orders) as a range, with its limits stated, for the company, each team and each product
   - [x] Part b: budgets: a driver-based budget plan and budget vs actual by team
   - [x] Part c: business cases: NPV, IRR, payback and ROI for savings options
   - [x] Part c+: project-finance metrics: year-end outlook (EAC, VAC, TCPI), benefit-cost ratio, budget reserve, Pareto analysis, and a decision tree (EMV) for Savings Plans
