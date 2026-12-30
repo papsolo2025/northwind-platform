@@ -13,7 +13,7 @@ TOOL_NAMES = {
     "data_quality", "monthly_spend", "cost_by_team", "spend_by_cloud",
     "unit_cost", "tag_coverage", "savings_opportunities", "cost_anomalies",
     "describe_data", "run_query", "forecast_spend", "budget_vs_actual", "plan_budget",
-    "evaluate_investment",
+    "evaluate_investment", "year_end_outlook", "cost_pareto", "commitment_decision",
 }
 
 

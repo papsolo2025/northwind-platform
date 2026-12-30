@@ -41,8 +41,11 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - One tested SQL query per cost finding, plus anomaly detection and a side-by-side comparison of the two clouds
 - Unit economics: cloud cost per 1,000 orders each month, set against order growth (spend grew 8.5% while orders grew 3.0%)
 - An AI FinOps assistant, built as an MCP server, that answers cost questions only from checked data, with its SQL attached to every answer
-- Business cases for every saving: NPV, IRR, payback and ROI, with the saving taken from the data and the costs and cost of capital as stated inputs
-- Budgets: each team's spend against its budget (over, at risk, on track), with untagged spend shown as unbudgeted, and a driver-based budget plan that shows what an efficiency target is worth
+- Business cases for every saving: NPV, IRR, payback, ROI and the benefit-cost ratio, with the saving taken from the data and the costs and cost of capital as stated inputs
+- A decision tree for Savings Plans: each commitment option against usage growing, staying or falling, with its expected monetary value and worst case, and a recommendation that stays within the risk threshold
+- A year-end outlook in project-finance terms: estimate at completion, variance at completion and the spending pace each team needs to finish on budget
+- A Pareto view of the 80/20: the few services or accounts behind most of the cost
+- Budgets: each team's spend against its budget (over, at risk, on track), with untagged spend shown as unbudgeted, and a driver-based budget plan, with a reserve as its own line, that shows what an efficiency target is worth
 - A spend forecast built on the business driver: orders times cost per 1,000 orders, given as a range, with the cost of the rising unit cost shown as the gap
 - Infrastructure in Terraform, run through HCP Terraform with OIDC, so no cloud keys are stored anywhere
 - Policy as code: Rego rules, run by Conftest on every pull request, block untagged resources, buckets outside the secure module, keys without rotation and Athena workgroups without a scan limit
@@ -114,7 +117,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-114 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+137 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -124,6 +127,8 @@ Each stage in plain terms, with the technical detail underneath.
 | [Forecast](finops/tests/test_forecast.py) (12) | The projection's arithmetic on simple known numbers; month roll-over; far horizons flagged indicative; impossible horizons and too little history refused; Northwind's forecast matches its drivers; refusal on untrusted data |
 | [Budgets](finops/tests/test_budget.py) (18) | Over, at-risk and on-track thresholds; untagged spend reported as unbudgeted and unknown teams surfaced; the budget plan holds or targets cost per order and compares like with like; bad inputs refused; refusal on untrusted data |
 | [Business cases](finops/tests/test_business_case.py) (19) | NPV, IRR and payback against textbook results (an annuity's IRR, a one-period return); no upfront cost, a loss and running costs each reported correctly; savings named by a finding come from the data; the Savings Plan commitment risk is stated; bad inputs refused |
+| [Decision tree](finops/tests/test_decision.py) (15) | Expected monetary value against textbook trees, including a nested decision; probabilities must add up to 1; a commitment above usage shows as waste; a fall is likelier over three years; the risk threshold rules out an option whose worst case loses money; tested over real MCP calls |
+| [Year-end outlook and Pareto](finops/tests/test_outlook.py) (8) | EAC, VAC and TCPI on simple known numbers; no TCPI once the period is over; the reserve is its own line; the benefit-cost ratio; Pareto rows add up to 100% and are sorted |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
 
@@ -253,10 +258,11 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part 1: Rego rules for cost tags, storage and cost guardrails, checked by Conftest on every pull request, with 19 unit tests and one shared file of approved values
   - [x] Part 2: a cost estimate on every pull request (Infracost), failing closed if any project can't be priced
   - [x] Part 3: every tool and image pinned and checksum-verified, release v0.3.0
-- [ ] Lab 5: forecasting, budgets and business cases (NPV, IRR, payback), and anomaly alerts measured against orders and routed to the owning team
+- [ ] Lab 5: forecasting, budgets, business cases (NPV, IRR, payback) and commitment decisions, and anomaly alerts measured against orders and routed to the owning team
   - [x] Part a: driver-based spend forecast (orders x cost per 1,000 orders) as a range, with its limits stated
   - [x] Part b: budgets: a driver-based budget plan and budget vs actual by team
   - [x] Part c: business cases: NPV, IRR, payback and ROI for savings options
+  - [x] Part c+: project-finance metrics: year-end outlook (EAC, VAC, TCPI), benefit-cost ratio, budget reserve, Pareto analysis, and a decision tree (EMV) for Savings Plans
   - [ ] Part d: anomaly alerts measured against orders, routed by team
 - [ ] Lab 11: automated daily, weekly and monthly cost routines
 

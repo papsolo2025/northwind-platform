@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finops.assistant import schema
-from finops.assistant import budget, business_case
+from finops.assistant import budget, business_case, decision
 from finops.assistant.forecast import RELIABLE_MONTHS, project
 from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
@@ -264,12 +264,12 @@ class FinOpsTools:
         return answer
 
     def plan_budget(self, months: int = 12, order_growth_pct: float | None = None,
-                    target_cost_per_1000: float | None = None) -> dict:
-        """Driver-based budget: expected orders x cost per 1,000 orders."""
+                    target_cost_per_1000: float | None = None, reserve_pct: float = 5.0) -> dict:
+        """Driver-based budget: expected orders x cost per 1,000 orders, plus a reserve line."""
         self._require_trusted_data()
         r = self._query(CLOUD, "unit_cost")
         growth = order_growth_pct / 100 if order_growth_pct is not None else None
-        p = budget.plan(r["rows"], months, growth, target_cost_per_1000)
+        p = budget.plan(r["rows"], months, growth, target_cost_per_1000, reserve_pct / 100)
         first, last = p["months"][0]["month"], p["months"][-1]["month"]
         summary = (
             f"Budget for {first} to {last}: ${p['total']:,.0f}, from orders growing "
@@ -277,7 +277,9 @@ class FinOpsTools:
             f"${p['cost_per_1000_orders']:,.2f} per 1,000 orders ({p['cost_per_1000_from']}). "
             f"If cost per order keeps rising at its current rate, the same orders cost "
             f"${p['trends_continue_total']:,.0f}: this plan is ${p['saving_vs_trends']:,.0f} below that. "
-            "It's a plan built on stated assumptions, not a forecast of what will happen."
+            + (f"With a {reserve_pct:g}% reserve (${p['reserve']:,.0f}) for the unexpected, kept as its own "
+               f"line, the budget is ${p['budget_with_reserve']:,.0f}. " if p["reserve"] else "")
+            + "It's a plan built on stated assumptions, not a forecast of what will happen."
         )
         if p["indicative_only"]:
             summary += f" Beyond {RELIABLE_MONTHS} months, treat it as indicative: there isn't enough history for seasonality."
@@ -340,6 +342,8 @@ class FinOpsTools:
             + f", over {months} months at {discount_rate_pct:g}% a year. "
             f"NPV {money(b['npv'])}: {verdict}. {irr}. It {payback}."
             + (f" ROI {b['roi']:.0%}." if b["roi"] is not None else "")
+            + (f" Benefit-cost ratio {b['benefit_cost_ratio']:.1f}: ${b['benefit_cost_ratio']:.2f} of "
+               "benefit, in today's money, for every $1 of cost." if b["benefit_cost_ratio"] is not None else "")
             + " The saving is an estimate to validate with the owning team; the costs and rate are inputs."
         )
         if finding == "savings_plan":
@@ -354,6 +358,106 @@ class FinOpsTools:
                        "monthly_running_cost": "your input", "months": "your input",
                        "discount_rate_per_year": "your input (default 8%)"},
             **b,
+        }
+        return answer
+
+    def year_end_outlook(self, period_months: int = 12) -> dict:
+        """Will each team finish the budget period on budget? EAC, VAC and TCPI from the budgets."""
+        self._require_trusted_data()
+        r = self._query(ASSISTANT, "spend_by_team")
+        by_month: dict[str, dict[str, float]] = {}
+        for row in r["rows"]:
+            by_month.setdefault(row["charge_month"], {})[row["owner"]] = row["effective_cost"]
+        o = budget.outlook(by_month, budget.load_budgets(), period_months)
+        per, tot = o["period"], o["total_budgeted_teams"]
+        over = [t for t in o["teams"] if t["vac"] < 0]
+        worst = min(o["teams"], key=lambda t: t["vac"])
+        summary = (
+            f"Budget period {per['from']} to {per['to']} ({per['elapsed']} of {per['months']} months gone). "
+            f"At the pace so far, budgeted teams finish at ${tot['eac']:,.0f} against ${tot['bac']:,.0f} "
+            f"(VAC {'+' if tot['vac'] >= 0 else '-'}${abs(tot['vac']):,.0f}). "
+            + (f"{len(over)} team(s) on course to finish over: " + ", ".join(
+                f"{t['team']} by ${-t['vac']:,.0f}" for t in over) + ". "
+               if over else "No team is on course to finish over. ")
+            + (f"To finish on budget, {worst['team']} must average ${worst['required_monthly_spend']:,.0f} a month "
+               f"for the rest of the period, against ${worst['current_monthly_pace']:,.0f} now (TCPI "
+               f"{worst['tcpi']:.2f}). " if over and worst["tcpi"] is not None else "")
+            + f"Untagged spend, which no budget covers, is on course for ${o['untagged_eac']:,.0f}. "
+            "This assumes the average month so far repeats; it's an outlook, not a forecast of what will happen."
+        )
+        if o["indicative_only"]:
+            summary += f" With under {RELIABLE_MONTHS} months of history, treat it as indicative."
+        answer = self._answer(f"Will teams finish the {period_months}-month budget period on budget?",
+                              summary, [r])
+        answer["derived"] = {
+            "source": "finops/assistant/budget.py (outlook), from finops/budgets.yaml (modelled budgets) "
+                      "and the spend_by_team query in results",
+            "method": "BAC = monthly budget x months in the period; EAC = actual to date + months left x "
+                      "the average month so far; VAC = BAC - EAC; TCPI = spend at the current pace for the "
+                      "months left / budget left (above 1 means the team must slow down)",
+            **o,
+        }
+        return answer
+
+    def cost_pareto(self, by: str = "service") -> dict:
+        """Pareto (80/20): the few services or accounts behind most of the cost."""
+        if by not in ("service", "account"):
+            raise budget.ForecastRejected("Group the Pareto by 'service' or 'account'.")
+        self._require_trusted_data()
+        r = self._query(ASSISTANT, f"pareto_by_{by}")
+        rows = r["rows"]
+        top = next(i for i, row in enumerate(rows, start=1) if row["cumulative_pct"] >= 80)
+        share_of_items = top / len(rows) * 100
+        summary = (
+            f"In the latest month, {top} of {len(rows)} {by}s ({share_of_items:.0f}%) make up "
+            f"{rows[top - 1]['cumulative_pct']}% of the cost: "
+            + ", ".join(f"{row['item']} {row['pct_of_total']}%" for row in rows[:min(top, 8)])
+            + (f", and {top - 8} more" if top > 8 else "") + ". "
+            + ("That's close to the 80/20 rule: start with these. " if share_of_items <= 30 else
+               f"Cost is more evenly spread than the 80/20 rule suggests, so look at the top {top} first, "
+               "and at what they have in common. ")
+            + "Savings are found in the details; this says where to look, not what to cut."
+        )
+        answer = self._answer(f"Which {by}s drive most of the cost?", summary, [r])
+        answer["derived"] = {"source": "the query in results", "items_to_80_pct": top,
+                             "items": len(rows), "share_of_items_pct": round(share_of_items, 1)}
+        return answer
+
+    def commitment_decision(self, scenarios: list[dict] | None = None, one_year_discount_pct: float = 26.0,
+                            three_year_discount_pct: float = 40.0, max_monthly_loss: float = 0.0) -> dict:
+        """Decision tree: which Savings Plan, if any, against usage growing, staying or falling."""
+        self._require_trusted_data()
+        r = self._query(GAPS, "g04_commitment_opportunity")
+        floor = float(r["rows"][0]["floor_usd_per_hour"])
+        d = decision.commitment_tree(floor, scenarios, one_year_discount_pct / 100,
+                                     three_year_discount_pct / 100, max_monthly_loss)
+        branches = {b["name"]: b for b in d["tree"]["children"]}
+        rec = branches[d["recommended"]]
+        money = lambda v: f"-${-v:,.0f}" if v < 0 else f"${v:,.0f}"  # noqa: E731
+        lines = "; ".join(
+            f"{b['name']}: EMV {money(b['emv'])} a month, worst case {money(b['worst_case'])}"
+            for b in d["tree"]["children"] if b["term_months"])
+        summary = (
+            f"Compute floor: ${floor:,.2f} an hour on demand (from the data). {lines}. "
+            f"Recommended: {d['recommended']}, the best expected value whose worst case stays within "
+            f"a {money(max_monthly_loss)} monthly loss"
+            + (f" (it saves {money(rec['emv'])} a month on average, and keeps saving unless usage falls "
+               f"more than {rec['break_even_usage_drop']:.0%} below the floor)" if rec["term_months"] else "")
+            + "."
+            + (f" The best EMV overall is {d['best_emv']}, but its worst case is outside the risk threshold."
+               if d["best_emv"] != d["recommended"] else "")
+            + (" A 3-year plan locks the commitment in for 36 months." if rec["term_months"] == 36 else "")
+            + f" Assumptions to check: the discounts ({one_year_discount_pct:g}% for 1 year, "
+            f"{three_year_discount_pct:g}% for 3 years; real rates vary), the scenarios and their "
+            "probabilities. These are inputs, not facts: change them and the answer can change."
+        )
+        answer = self._answer("Which Savings Plan should we buy, if any?", summary, [r])
+        answer["derived"] = {
+            "source": "finops/assistant/decision.py, from the compute floor in the query in results",
+            "method": "decision tree: each option x usage scenario; saving per hour = min(usage, commitment) "
+                      "- commitment x (1 - discount); EMV = sum of probability x saving; the recommendation "
+                      "is the best EMV whose worst case is within the risk threshold",
+            **d,
         }
         return answer
 
