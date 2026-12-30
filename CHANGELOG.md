@@ -8,6 +8,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - `forecast_spend` (Lab 5, part a): projected spend for 1 to 12 months as a range, driver-based (orders x cost per 1,000 orders). Low end: cost per order held at the latest month. High end: current trends continue. The gap is what the rising unit cost adds if nothing changes. Beyond 3 months, or with less than 3 months of history, it's flagged indicative only. Projections are returned under `derived`, apart from the query results, and the assistant is told to give the range and assumptions, never a single certain number.
 - `finops/tests/test_forecast.py`: 12 tests (77 in total).
+- `budget_vs_actual` (Lab 5, part b): each team's spend for a month against its monthly budget in `finops/budgets.yaml`, with variance, percent of budget and status (over, at risk at 90% or more, on track). Untagged spend is reported as unbudgeted, and teams that spend without a budget are listed. Northwind's November: checkout and payments over budget; 56% of spend has no owner, so no budget covers it.
+- `plan_budget` (Lab 5, part b): a driver-based budget for 1 to 12 months, expected orders x cost per 1,000 orders. Order growth defaults to the historical rate and cost per order to the latest month; either can be set, for example a target of $500 per 1,000 orders. The comparison line uses the same orders with cost per order still rising, so the saving reflects efficiency only.
+- `finops/budgets.yaml`: modelled monthly budgets for the eight teams. New query `spend_by_team`. `finops/tests/test_budget.py`: 18 tests (95 in total).
 
 ## [0.3.0] - 2026-12-30
 

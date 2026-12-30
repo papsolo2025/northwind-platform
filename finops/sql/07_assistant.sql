@@ -8,3 +8,11 @@ SELECT charge_month, provider_name,
 FROM northwind_curated
 GROUP BY charge_month, provider_name
 ORDER BY charge_month, provider_name;
+
+-- name: spend_by_team
+-- Effective spend by owner tag and month: actuals for budget vs actual. Untagged shows as its own line.
+SELECT charge_month, owner,
+       ROUND(SUM(effective_cost), 0) AS effective_cost
+FROM northwind_curated
+GROUP BY charge_month, owner
+ORDER BY charge_month, owner;

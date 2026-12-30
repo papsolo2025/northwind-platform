@@ -16,6 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finops.assistant import schema
+from finops.assistant import budget
 from finops.assistant.forecast import RELIABLE_MONTHS, project
 from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
@@ -232,6 +233,62 @@ class FinOpsTools:
         }
         answer = self._answer(f"What will we spend over the next {months} month(s)?", summary, [r])
         answer["derived"] = derived
+        return answer
+
+    def budget_vs_actual(self, month: str | None = None) -> dict:
+        """Each team's spend against its monthly budget (finops/budgets.yaml); untagged is unbudgeted."""
+        self._require_trusted_data()
+        r = self._query(ASSISTANT, "spend_by_team")
+        months = sorted({row["charge_month"] for row in r["rows"]})
+        month = month or months[-1]
+        if month not in months:
+            raise budget.ForecastRejected(f"No data for {month}. Months available: {', '.join(months)}.")
+        actuals = {row["owner"]: row["effective_cost"] for row in r["rows"] if row["charge_month"] == month}
+        c = budget.compare(actuals, budget.load_budgets())
+        worst = max(c["teams"], key=lambda t: t["pct_of_budget"])
+        summary = (
+            f"{month}: {len(c['over'])} of {len(c['teams'])} teams over budget"
+            + (f" ({', '.join(c['over'])})" if c["over"] else "")
+            + (f"; at risk: {', '.join(c['at_risk'])}" if c["at_risk"] else "")
+            + (f". Furthest over: {worst['team']} at {worst['pct_of_budget']}% of ${worst['budget']:,.0f}. "
+               if c["over"] else f". Closest to its budget: {worst['team']} at {worst['pct_of_budget']}%. ")
+            + f"${c['untagged_spend']:,.0f} ({c['untagged_share_pct']}% of spend) has no owner tag, so no "
+            "budget covers it: tagging it is what makes it budgetable."
+        )
+        answer = self._answer(f"Which teams are over budget in {month}?", summary, [r])
+        answer["derived"] = {
+            "source": "finops/budgets.yaml (modelled budgets) compared with the spend_by_team query in results",
+            "month": month,
+            **c,
+        }
+        return answer
+
+    def plan_budget(self, months: int = 12, order_growth_pct: float | None = None,
+                    target_cost_per_1000: float | None = None) -> dict:
+        """Driver-based budget: expected orders x cost per 1,000 orders."""
+        self._require_trusted_data()
+        r = self._query(CLOUD, "unit_cost")
+        growth = order_growth_pct / 100 if order_growth_pct is not None else None
+        p = budget.plan(r["rows"], months, growth, target_cost_per_1000)
+        first, last = p["months"][0]["month"], p["months"][-1]["month"]
+        summary = (
+            f"Budget for {first} to {last}: ${p['total']:,.0f}, from orders growing "
+            f"{p['order_growth_per_month']:+.1%} a month ({p['order_growth_from']}) at "
+            f"${p['cost_per_1000_orders']:,.2f} per 1,000 orders ({p['cost_per_1000_from']}). "
+            f"If cost per order keeps rising at its current rate, the same orders cost "
+            f"${p['trends_continue_total']:,.0f}: this plan is ${p['saving_vs_trends']:,.0f} below that. "
+            "It's a plan built on stated assumptions, not a forecast of what will happen."
+        )
+        if p["indicative_only"]:
+            summary += f" Beyond {RELIABLE_MONTHS} months, treat it as indicative: there isn't enough history for seasonality."
+        answer = self._answer(f"What should the budget be for the next {months} month(s)?", summary, [r])
+        answer["derived"] = {
+            "source": "finops/assistant/budget.py, from the unit_cost query in results",
+            "method": "budget = expected orders x cost per 1,000 orders; the comparison line uses the "
+                      "same orders with cost per order rising at its historical rate",
+            "rows": p.pop("months"),
+            **p,
+        }
         return answer
 
     def describe_data(self) -> dict:
