@@ -24,6 +24,7 @@ from mcp.server import MCPServer  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from mcp.types import ToolAnnotations  # noqa: E402
 
+from finops.assistant.forecast import ForecastRejected  # noqa: E402
 from finops.assistant.query_guard import QueryRejected  # noqa: E402
 from finops.assistant.tools import DataNotTrusted, FinOpsTools  # noqa: E402
 
@@ -35,6 +36,8 @@ INSTRUCTIONS = """You answer cloud cost questions for Northwind, using these too
 - Each result includes the SQL and its source file, so say where a number came from when asked.
 - If a tool says the data failed its quality checks, say so and give no figures.
 - Savings are estimates to validate with the owning team, not results.
+- Forecasts are projections: give the range, the method and the growth rates, never
+  a single number as if it were certain.
 - Northwind is an illustrative company, so the figures are modelled."""
 
 CREDENTIAL_ERRORS = {
@@ -67,7 +70,7 @@ def build_server(tools: FinOpsTools) -> MCPServer:
     def guarded(fn, *args):
         try:
             return fn(*args)
-        except (DataNotTrusted, QueryRejected) as exc:
+        except (DataNotTrusted, QueryRejected, ForecastRejected) as exc:
             raise ToolError(str(exc)) from exc
         except Exception as exc:  # an engine or sign-in error: say what went wrong, safely
             raise ToolError(explain_error(exc)) from exc
@@ -113,6 +116,13 @@ def build_server(tools: FinOpsTools) -> MCPServer:
     def cost_anomalies() -> dict:
         """Daily cost spikes: days more than 30% and $300 above the account and service's 28-day average."""
         return guarded(tools.cost_anomalies)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def forecast_spend(months: int = 3) -> dict:
+        """Projected spend for the next 1 to 12 months, as a range. Driver-based: orders x cost per
+        1,000 orders. Low end: cost per order held at today's level. High end: current trends
+        continue. The gap is what the rising unit cost adds. Beyond 3 months it is indicative only."""
+        return guarded(tools.forecast_spend, months)
 
     @mcp.tool(annotations=READ_ONLY)
     def describe_data() -> dict:

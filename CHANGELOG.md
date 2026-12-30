@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- `forecast_spend` (Lab 5, part a): projected spend for 1 to 12 months as a range, driver-based (orders x cost per 1,000 orders). Low end: cost per order held at the latest month. High end: current trends continue. The gap is what the rising unit cost adds if nothing changes. Beyond 3 months, or with less than 3 months of history, it's flagged indicative only. Projections are returned under `derived`, apart from the query results, and the assistant is told to give the range and assumptions, never a single certain number.
+- `finops/tests/test_forecast.py`: 12 tests (77 in total).
+
 ## [0.3.0] - 2026-12-30
 
 Lab 4: policy as code and a cost estimate on every pull request.

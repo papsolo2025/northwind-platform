@@ -16,6 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finops.assistant import schema
+from finops.assistant.forecast import RELIABLE_MONTHS, project
 from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
 from finops.quality.check_quality import run_checks
@@ -199,6 +200,39 @@ class FinOpsTools:
                 f"${row['cost']:,.0f} vs ${row['baseline']:,.0f} usual (+{row['pct_above']:.0f}%)"
                 for row in rows) + "."
         return self._answer("Were there any unusual cost spikes?", summary, [r])
+
+    def forecast_spend(self, months: int = 3) -> dict:
+        """Driver-based projection: orders x cost per 1,000 orders, as a low-high range."""
+        self._require_trusted_data()
+        r = self._query(CLOUD, "unit_cost")
+        f = project(r["rows"], months)
+        first, last = f["months"][0]["month"], f["months"][-1]["month"]
+        summary = (
+            f"Projected spend for {first} to {last}: ${f['total_low']:,.0f} to ${f['total_high']:,.0f}. "
+            f"Low end: cost per 1,000 orders held at ${f['latest_cost_per_1000_orders']:,.2f}. "
+            f"High end: current trends continue (orders {f['order_growth_per_month']:+.1%} a month, "
+            f"cost per 1,000 orders {f['unit_cost_growth_per_month']:+.1%} a month). "
+            f"The ${f['efficiency_gap']:,.0f} gap is what the rising unit cost adds if nothing changes. "
+            f"This is a projection from {f['history_months']} months of history, not a result."
+        )
+        if f["indicative_only"]:
+            summary += (f" Beyond {RELIABLE_MONTHS} months it is indicative only: "
+                        "there isn't enough history to capture seasonality.")
+        # A projection is derived, not queried, so it goes in its own section: `results`
+        # holds only SQL from finops/sql that anyone can re-run.
+        derived = {
+            "source": "finops/assistant/forecast.py, from the unit_cost query in results",
+            "method": "spend = orders x cost per 1,000 orders; compound monthly growth rates "
+                      "from the first to the last month of history",
+            "rows": f["months"],
+            "totals": {k: f[k] for k in ("total_low", "total_high", "efficiency_gap")},
+            "assumptions": {k: f[k] for k in ("history_months", "from_month", "order_growth_per_month",
+                                               "unit_cost_growth_per_month", "latest_cost_per_1000_orders",
+                                               "indicative_only")},
+        }
+        answer = self._answer(f"What will we spend over the next {months} month(s)?", summary, [r])
+        answer["derived"] = derived
+        return answer
 
     def describe_data(self) -> dict:
         """Tables, columns and tips for writing a query. No figures, so no gate needed."""
