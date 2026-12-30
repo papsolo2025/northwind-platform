@@ -36,6 +36,7 @@ INSTRUCTIONS = """You answer cloud cost questions for Northwind, using these too
 - Each result includes the SQL and its source file, so say where a number came from when asked.
 - If a tool says the data failed its quality checks, say so and give no figures.
 - Savings are estimates to validate with the owning team, not results.
+- Budgets in budget_vs_actual are modelled. Budget plans rest on stated assumptions: say them.
 - Forecasts are projections: give the range, the method and the growth rates, never
   a single number as if it were certain.
 - Northwind is an illustrative company, so the figures are modelled."""
@@ -123,6 +124,22 @@ def build_server(tools: FinOpsTools) -> MCPServer:
         1,000 orders. Low end: cost per order held at today's level. High end: current trends
         continue. The gap is what the rising unit cost adds. Beyond 3 months it is indicative only."""
         return guarded(tools.forecast_spend, months)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def budget_vs_actual(month: str | None = None) -> dict:
+        """Each team's spend against its monthly budget, with variance and status (over, at risk
+        at 90% or more, on track). Untagged spend is reported as unbudgeted. month is YYYY-MM;
+        the latest month if left out."""
+        return guarded(tools.budget_vs_actual, month)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def plan_budget(months: int = 12, order_growth_pct: float | None = None,
+                    target_cost_per_1000: float | None = None) -> dict:
+        """A driver-based budget for the next 1 to 12 months: expected orders x cost per 1,000 orders.
+        Order growth (% a month) defaults to the historical rate; cost per 1,000 orders defaults to
+        the latest month, or give a target to see what an efficiency goal is worth. Shows the
+        saving against cost per order rising at its current rate."""
+        return guarded(tools.plan_budget, months, order_growth_pct, target_cost_per_1000)
 
     @mcp.tool(annotations=READ_ONLY)
     def describe_data() -> dict:

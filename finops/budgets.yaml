@@ -1,0 +1,19 @@
+# Monthly cloud budgets by team (Lab 5, part b), in US dollars.
+#
+# Set by finance and owned by each team's lead; changed in a reviewed pull request.
+# Team names match the owner tag in the bill. Northwind is an illustrative company, so
+# these budgets are modelled, sized around each team's recent spend.
+#
+# Spend with no owner tag has no budget by definition: budget_vs_actual reports it as
+# unbudgeted, which is one more reason every resource needs a team tag.
+currency: USD
+at_risk_share: 0.90 # a team at 90% or more of its budget is "at risk"
+monthly:
+  catalog: 13000
+  checkout: 12000
+  data: 32000
+  marketing: 11500
+  mobile: 12000
+  payments: 10500
+  platform: 24000
+  search: 12500
