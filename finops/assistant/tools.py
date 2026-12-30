@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finops.assistant import schema
-from finops.assistant import budget
+from finops.assistant import budget, business_case
 from finops.assistant.forecast import RELIABLE_MONTHS, project
 from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
@@ -288,6 +288,72 @@ class FinOpsTools:
                       "same orders with cost per order rising at its historical rate",
             "rows": p.pop("months"),
             **p,
+        }
+        return answer
+
+    # Findings whose monthly saving comes straight from the data: name -> (query, column, label)
+    FINDINGS = {
+        "savings_plan": ("g04_commitment_opportunity", "est_monthly_saving_usd", "a Compute Savings Plan"),
+        "schedule": ("g10_schedule_saving", "est_monthly_saving_usd", "scheduling non-production to office hours"),
+        "nat_endpoint": ("g19_nat_to_s3", "avoidable_usd", "an S3 gateway endpoint instead of NAT"),
+    }
+
+    def evaluate_investment(self, finding: str | None = None, monthly_saving: float | None = None,
+                            upfront_cost: float = 0.0, months: int = 36, monthly_running_cost: float = 0.0,
+                            discount_rate_pct: float = business_case.DEFAULT_DISCOUNT_RATE * 100) -> dict:
+        """NPV, IRR, payback and ROI for a saving: from a named finding in the data, or a given amount."""
+        if (finding is None) == (monthly_saving is None):
+            raise business_case.ForecastRejected(
+                "Give either a finding (" + ", ".join(self.FINDINGS) + ") or a monthly_saving, not both.")
+        results = []
+        if finding is not None:
+            if finding not in self.FINDINGS:
+                raise business_case.ForecastRejected(
+                    f"Unknown finding '{finding}'. Choose one of: {', '.join(self.FINDINGS)}.")
+            self._require_trusted_data()
+            query, column, label = self.FINDINGS[finding]
+            r = self._query(GAPS, query)
+            monthly_saving = float(r["rows"][0][column])
+            results = [r]
+            saving_from = f"the data: {GAPS}#{query}"
+        else:
+            label, saving_from = "this investment", "your input"
+
+        b = business_case.evaluate(upfront_cost, monthly_saving, months, monthly_running_cost,
+                                   discount_rate_pct / 100)
+        verdict = "worth more than it costs" if b["npv"] > 0 else "costs more than it's worth"
+        money = lambda v: f"-${-v:,.0f}" if v < 0 else f"${v:,.0f}"  # noqa: E731
+        months_word = lambda n: f"{n} month" + ("" if n == 1 else "s")  # noqa: E731
+        irr = ("IRR over 1,000% a year: it pays back so fast that payback is the better measure"
+               if b["irr_per_year"] is not None and b["irr_per_year"] > 10 else
+               f"IRR {b['irr_per_year']:.0%} a year against a {discount_rate_pct:g}% cost of capital"
+               if b["irr_per_year"] is not None else
+               "IRR isn't meaningful here (no upfront cost to earn a return on)" if upfront_cost == 0 else
+               "IRR isn't defined: the savings never cover the cost")
+        payback = ("pays back immediately" if b["payback_months"] == 0 else
+                   f"pays back in {months_word(b['payback_months'])} ({b['discounted_payback_months']} discounted)"
+                   if b["payback_months"] is not None else "never pays back in this period")
+        summary = (
+            f"Business case for {label}: ${upfront_cost:,.0f} upfront, saving ${monthly_saving:,.0f} a month "
+            f"(from {saving_from})"
+            + (f" less ${monthly_running_cost:,.0f} running cost" if monthly_running_cost else "")
+            + f", over {months} months at {discount_rate_pct:g}% a year. "
+            f"NPV {money(b['npv'])}: {verdict}. {irr}. It {payback}."
+            + (f" ROI {b['roi']:.0%}." if b["roi"] is not None else "")
+            + " The saving is an estimate to validate with the owning team; the costs and rate are inputs."
+        )
+        if finding == "savings_plan":
+            summary += (" A Savings Plan is a commitment, not a free saving: it pays off only while usage "
+                        "stays above the hourly commitment, and this assumes it does. Size it on the "
+                        "steady base, not the peak.")
+        answer = self._answer(f"Is {label} worth it?", summary, results)
+        answer["derived"] = {
+            "source": "finops/assistant/business_case.py"
+                      + (", from the query in results" if results else ", from your inputs"),
+            "inputs": {"monthly_saving_from": saving_from, "upfront_cost": "your input",
+                       "monthly_running_cost": "your input", "months": "your input",
+                       "discount_rate_per_year": "your input (default 8%)"},
+            **b,
         }
         return answer
 
