@@ -132,7 +132,9 @@ jobs:
   tests:
     name: pytest
     runs-on: ubuntu-latest
-    container: python:3.12-bookworm
+    # Pinned by digest, the same image family as the dev container: a new 3.12 patch
+    # can't change the test environment without a reviewed change here.
+    container: python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
     env:
       PIP_ROOT_USER_ACTION: ignore # the container runs as root; silence pip's warning
     steps:

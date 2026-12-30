@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+Lab 4: policy as code and a cost estimate on every pull request.
+
 ### Added
 
 - A cost estimate on every pull request that changes Terraform (Lab 4, part 2): `.github/workflows/infracost.yml` prices the base branch and the pull request with Infracost and posts the monthly difference as a comment and in the job summary. Infracost 0.10.54 is pinned and verified against its published SHA-256. Informational, not a required check.
@@ -19,6 +23,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- Every tool and image pinned (Lab 4, part 3). `post-create.sh` checks each download (k3d, Kyverno, kubeconform, OPA, Conftest, k6, Argo Rollouts) against its published SHA-256 and stops on a mismatch; k3d now installs from its release instead of a script on its main branch, and pip is pinned. The dev container features and the tools they install have exact versions, and both base images are pinned by digest (dev container and the CI test job).
+- README: a "How it's tested" section listing the 65 tests by file and what each proves.
 - Every bucket from `modules/secure-bucket` now gets a lifecycle rule that removes failed multipart uploads after a day. Before, only buckets with an expiry rule had it, so the curated bucket didn't, although the module README said every bucket did. Infracost's first run flagged it. A `moved` block keeps the existing rules on the raw and athena-results buckets in place.
 - The IAM guardrail in `bootstrap/guardrail.tf` reads its approved instance types from `policy/guardrails.yaml` instead of the `allowed_instance_types` variable, which is removed. The list is unchanged, so the policy in AWS stays the same.
 - `team` and `cost_center` tags on every resource, set through `default_tags` in both Terraform configurations, with validated `team` and `cost_center` variables (defaults `platform` and `CC-1010`).
