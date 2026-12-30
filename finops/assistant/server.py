@@ -201,6 +201,13 @@ def build_server(tools: FinOpsTools) -> MCPServer:
         return guarded(tools.anomaly_alerts, datadog)
 
     @mcp.tool(annotations=READ_ONLY)
+    def ai_spend(routine_share_pct: float | None = None) -> dict:
+        """FinOps for AI: Amazon Bedrock spend in the latest month by model and team, growth, share of
+        the cloud bill, cost per 1,000 orders, estimated tokens, and the saving from routing routine
+        large-model traffic to the small model. routine_share_pct defaults to 30 (an assumption)."""
+        return guarded(tools.ai_spend, routine_share_pct)
+
+    @mcp.tool(annotations=READ_ONLY)
     def describe_data() -> dict:
         """Tables and columns available to run_query, what each column means, and tips. Call this
         before writing a query."""

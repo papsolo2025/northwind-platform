@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finops.assistant import schema
-from finops.assistant import anomaly, budget, business_case, commitments, decision
+from finops.assistant import ai_spend as ai, anomaly, budget, business_case, commitments, decision
 from finops.assistant.forecast import RELIABLE_MONTHS, project, project_by
 from finops.assistant.query_guard import MAX_ROWS, check_query
 from finops.common.athena import named_sql
@@ -584,6 +584,37 @@ class FinOpsTools:
                 "note": "Payloads for the Datadog Events API. Nothing was sent: posting them is a pipeline's job.",
                 "events": [anomaly.to_datadog_event(x) for x in a["alerts"]],
             }
+        return answer
+
+    def ai_spend(self, routine_share_pct: float | None = None) -> dict:
+        """FinOps for AI: Bedrock spend by model and team, unit cost per order, and the routing saving."""
+        self._require_trusted_data()
+        r = self._query(ASSISTANT, "ai_spend")
+        unit = self._query(CLOUD, "unit_cost")
+        catalog = ai.load_models()
+        share = None if routine_share_pct is None else routine_share_pct / 100
+        a = ai.analyse(r["rows"], {u["charge_month"]: u["orders"] for u in unit["rows"]},
+                       {u["charge_month"]: u["spend"] for u in unit["rows"]}, catalog, share)
+        rt = a["routing"]
+        summary = (
+            f"Amazon Bedrock in {a['month']}: ${a['spend']:,.0f}"
+            + (f" ({a['growth_pct']:+.1f}% on the month before)" if a["growth_pct"] is not None else "")
+            + f", {a['share_of_cloud_bill_pct']}% of the cloud bill, ${a['per_1000_orders']:,.2f} per 1,000 orders. "
+            "By model: " + ", ".join(f"{m['model']} ${m['spend']:,.0f} (about {m['est_million_tokens']:,.0f}M tokens)"
+                                     for m in a["by_model"])
+            + ". By team: " + ", ".join(f"{t['team']} ${t['spend']:,.0f}" for t in a["by_team"]) + ". "
+            f"The large model is {a['large_model_share_pct']}% of AI spend. If {rt['routine_share_of_large']:.0%} of its "
+            f"traffic is routine and moves to {rt['small_model']}, that saves about ${rt['est_monthly_saving']:,.0f} a "
+            "month. The routine share is an assumption to agree with each team, and the token counts and prices "
+            "are modelled (finops/ai_models.yaml): check current Bedrock pricing before deciding."
+        )
+        answer = self._answer("What does AI (Amazon Bedrock) cost us, and how could it cost less?", summary, [r, unit])
+        answer["derived"] = {
+            "source": "finops/assistant/ai_spend.py with finops/ai_models.yaml, from the queries in results",
+            "method": "tokens = cost / price per 1,000 tokens; routing saving = large-model spend x routine share "
+                      "x (1 - small price / large price)",
+            **a,
+        }
         return answer
 
     def describe_data(self) -> dict:
