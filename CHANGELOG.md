@@ -13,6 +13,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `evaluate_investment` (Lab 5, part c): NPV, IRR, payback (plain and discounted) and ROI for a saving. Name a finding (`savings_plan`, `schedule`, `nat_endpoint`) and the monthly saving comes from the data, or give any monthly saving. Upfront cost, running cost, horizon (1 to 60 months) and the yearly discount rate (default 8%) are inputs, and the assistant is told to ask for costs rather than invent them. Edge cases say what they mean: no upfront cost gives no IRR; an IRR over 1,000% points to payback instead; a Savings Plan's commitment risk is stated. `finops/tests/test_business_case.py`: 19 tests (114 in total).
 - `finops/budgets.yaml`: modelled monthly budgets for the eight teams. New query `spend_by_team`. `finops/tests/test_budget.py`: 18 tests (95 in total).
 
+- `commitment_decision` (Lab 5, part c+): a decision tree for a Compute Savings Plan. Four options (no commitment; 1 year at 75% or 100% of the compute floor; 3 years at 75%) against usage scenarios (default: grows 20%, stays the same, falls 30%, with probabilities per year; a fall is likelier over three years). Each option gets its expected monetary value, worst case and break-even usage drop. The recommendation is the best EMV whose worst case is within `max_monthly_loss`. The floor comes from the data; the discounts (26% for 1 year, 40% for 3 years) and scenarios are stated assumptions. `finops/assistant/decision.py`, `finops/tests/test_decision.py`: 15 tests.
+- `year_end_outlook` (Lab 5, part c+): budget at completion, estimate at completion (actual so far plus the average month for the months left), variance at completion and TCPI for each team over a budget period of up to 12 months, with untagged spend projected separately as unbudgeted.
+- `cost_pareto` (Lab 5, part c+): the services or accounts behind 80% of the latest month's cost, with new queries `pareto_by_service` and `pareto_by_account`.
+- `plan_budget` gains `reserve_pct` (default 5%, 0 to 20%), shown as its own line; `evaluate_investment` gains the benefit-cost ratio. `finops/tests/test_outlook.py`: 8 tests (137 in total).
+
 ## [0.3.0] - 2026-12-30
 
 Lab 4: policy as code and a cost estimate on every pull request.

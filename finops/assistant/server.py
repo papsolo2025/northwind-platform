@@ -38,6 +38,8 @@ INSTRUCTIONS = """You answer cloud cost questions for Northwind, using these too
 - Savings are estimates to validate with the owning team, not results.
 - Budgets in budget_vs_actual are modelled. Budget plans rest on stated assumptions: say them.
 - Business cases: never invent the upfront cost or running cost; ask, or say the figure assumes none.
+- Year-end outlooks and commitment decisions rest on stated assumptions (the pace so far, the
+  scenarios, the discounts): say them, and say the answer changes if they do.
 - Forecasts are projections: give the range, the method and the growth rates, never
   a single number as if it were certain.
 - Northwind is an illustrative company, so the figures are modelled."""
@@ -135,23 +137,49 @@ def build_server(tools: FinOpsTools) -> MCPServer:
 
     @mcp.tool(annotations=READ_ONLY)
     def plan_budget(months: int = 12, order_growth_pct: float | None = None,
-                    target_cost_per_1000: float | None = None) -> dict:
+                    target_cost_per_1000: float | None = None, reserve_pct: float = 5.0) -> dict:
         """A driver-based budget for the next 1 to 12 months: expected orders x cost per 1,000 orders.
         Order growth (% a month) defaults to the historical rate; cost per 1,000 orders defaults to
         the latest month, or give a target to see what an efficiency goal is worth. Shows the
-        saving against cost per order rising at its current rate."""
-        return guarded(tools.plan_budget, months, order_growth_pct, target_cost_per_1000)
+        saving against cost per order rising at its current rate. reserve_pct (0-20, default 5)
+        adds a reserve for the unexpected as its own line."""
+        return guarded(tools.plan_budget, months, order_growth_pct, target_cost_per_1000, reserve_pct)
 
     @mcp.tool(annotations=READ_ONLY)
     def evaluate_investment(finding: str | None = None, monthly_saving: float | None = None,
                             upfront_cost: float = 0.0, months: int = 36, monthly_running_cost: float = 0.0,
                             discount_rate_pct: float = 8.0) -> dict:
-        """Business case for a saving: NPV, IRR, payback and ROI. Give either a finding whose
+        """Business case for a saving: NPV, IRR, payback, ROI and the benefit-cost ratio. Give either a finding whose
         monthly saving comes from the data (savings_plan, schedule, nat_endpoint) or your own
         monthly_saving. upfront_cost, monthly_running_cost, months (1-60) and the yearly
         discount_rate_pct (default 8) are inputs: ask the user for them rather than guessing."""
         return guarded(tools.evaluate_investment, finding, monthly_saving, upfront_cost, months,
                        monthly_running_cost, discount_rate_pct)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def year_end_outlook(period_months: int = 12) -> dict:
+        """Will each team finish the budget period on budget? The period starts at the first month
+        of data and runs period_months months. Gives EAC (estimate at completion: actual so far plus
+        the average month for the months left), VAC (budget minus EAC; negative is over) and TCPI
+        (above 1: the team must spend below its current pace to finish on budget)."""
+        return guarded(tools.year_end_outlook, period_months)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def cost_pareto(by: str = "service") -> dict:
+        """Pareto (80/20): the services (by="service") or accounts (by="account") behind 80% of
+        the latest month's cost, largest first, with each one's share and the running total."""
+        return guarded(tools.cost_pareto, by)
+
+    @mcp.tool(annotations=READ_ONLY)
+    def commitment_decision(scenarios: list[dict] | None = None, one_year_discount_pct: float = 26.0,
+                            three_year_discount_pct: float = 40.0, max_monthly_loss: float = 0.0) -> dict:
+        """Decision tree for a Compute Savings Plan: no commitment, 1 year at 75% or 100% of the
+        compute floor, or 3 years at 75%, each against usage scenarios. Gives each option's expected
+        monetary value (EMV) and worst case, and recommends the best EMV whose worst case is within
+        max_monthly_loss. scenarios: a list of {name, probability (0-1, per year), usage_change_pct};
+        default: grows 20% (0.3), stays the same (0.5), falls 30% (0.2). Discounts are assumptions."""
+        return guarded(tools.commitment_decision, scenarios, one_year_discount_pct,
+                       three_year_discount_pct, max_monthly_loss)
 
     @mcp.tool(annotations=READ_ONLY)
     def describe_data() -> dict:

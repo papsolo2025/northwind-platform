@@ -10,6 +10,9 @@ cost of capital, turned into its monthly equivalent.
 - Payback: months until the savings, added up, cover the upfront cost; the discounted
   version uses discounted savings, so it is never shorter.
 - ROI: total net saving over the period, minus the upfront cost, divided by the upfront cost.
+- Benefit-cost ratio (BCR): the present value of the savings divided by the present value of
+  the costs (upfront plus running). Above 1, the benefits outweigh the costs; it's a simple way
+  to rank several savings side by side. With no costs at all there is nothing to divide by.
 """
 from __future__ import annotations
 
@@ -70,6 +73,8 @@ def evaluate(upfront_cost: float, monthly_saving: float, months: int,
     r = monthly_rate(discount_rate)
     irr_m = irr_monthly(flows)
     total_net = net_monthly * months
+    annuity = npv([0.0] + [1.0] * months, r)  # present value of $1 a month for `months` months
+    pv_costs = upfront_cost + monthly_running_cost * annuity
     return {
         "upfront_cost": round(upfront_cost, 2),
         "monthly_saving": round(monthly_saving, 2),
@@ -83,4 +88,5 @@ def evaluate(upfront_cost: float, monthly_saving: float, months: int,
         "discounted_payback_months": payback_months(flows, r),
         "roi": None if upfront_cost == 0 else round((total_net - upfront_cost) / upfront_cost, 4),
         "total_net_saving": round(total_net - upfront_cost, 2),
+        "benefit_cost_ratio": None if pv_costs == 0 else round(monthly_saving * annuity / pv_costs, 2),
     }
