@@ -617,6 +617,86 @@ class FinOpsTools:
         }
         return answer
 
+    def cost_review(self) -> dict:
+        """The monthly cost review for leadership: one page drawn from the other tools, latest month."""
+        self._require_trusted_data()
+        spend, unit = self.monthly_spend(), self.unit_cost()
+        budgets, outlook = self.budget_vs_actual(), self.year_end_outlook()
+        pareto, alerts = self.cost_pareto(), self.anomaly_alerts()
+        commits, savings, ai_cost = self.commitment_utilization(), self.savings_opportunities(), self.ai_spend()
+        tags = self.tag_coverage()
+
+        u = unit["results"][0]["rows"]
+        last, prev = u[-1], u[-2]
+        b, o = budgets["derived"], outlook["derived"]
+        c, a, dc = commits["derived"], alerts["derived"]["alerts"], alerts["derived"]["driver_check"]
+        pct_tagged = tags["results"][0]["rows"][0]["pct_allocated"]
+
+        # Actions, largest monthly value first. Savings are estimates; costs to deliver them are not known yet.
+        actions = []
+        for label, finding in (("Buy a Compute Savings Plan (75% of the steady floor; see commitment_decision)", "savings_plan"),
+                               ("Schedule non-production to office hours", "schedule"),
+                               ("Add an S3 gateway endpoint instead of NAT", "nat_endpoint")):
+            q, col, _ = self.FINDINGS[finding]
+            row = next(r for res in savings["results"] for r in res["rows"] if col in r and res["source"].endswith(q))
+            actions.append({"action": label, "monthly_value": float(row[col]), "owner": "platform",
+                            "kind": "saving (estimate)"})
+        for x in c["commitments"]:
+            if x["id"] in c["under_used"]:
+                actions.append({"action": f"Fix the under-used {x['type']} {x['id']} ({x['utilization_pct']}% used)",
+                                "monthly_value": x["unused_cost"], "owner": x["account"], "kind": "waste"})
+        for x in a:
+            actions.append({"action": f"Explain the {x['service']} spike in {x['account']} ({x['start']} to {x['end']})",
+                            "monthly_value": x["excess_cost"], "owner": x["route_to"], "kind": "incident"})
+        actions.sort(key=lambda x: -x["monthly_value"])
+        renewals = [x for x in c["commitments"] if x["id"] in c["renewals_due"]]
+
+        money = lambda v: f"-${-v:,.0f}" if v < 0 else f"${v:,.0f}"  # noqa: E731
+        top = pareto["results"][0]["rows"][0]
+        summary = (
+            f"Cost review, {last['charge_month']}. "
+            f"1. Spend ${last['spend']:,.0f}, {(last['spend'] / prev['spend'] - 1) * 100:+.1f}% on the month, against "
+            f"orders {(last['orders'] / prev['orders'] - 1) * 100:+.1f}%: cost per 1,000 orders ${last['cost_per_1000_orders']:,.2f} "
+            f"({dc['unit_cost_growth_pct']:+.1f}%). "
+            + ("Spend is growing faster than the business. " if dc["alert"] else "Spend is keeping pace with the business. ")
+            + 
+            f"2. Budgets: {len(b['over'])} of {len(b['teams'])} teams over ({', '.join(b['over']) or 'none'}); on the pace so far, "
+            f"{len(o['over_at_year_end'])} would finish the year over ({', '.join(o['over_at_year_end']) or 'none'}). "
+            f"3. Ownership: {pct_tagged}% of cost is tagged, so {100 - pct_tagged:.1f}% has no owner and no budget. "
+            f"4. Biggest driver: {top['item']}, {top['pct_of_total']}% of cost. "
+            f"5. Incidents: {len(a)}"
+            + (" (" + "; ".join(f"{x['account']} {x['service']}, {money(x['excess_cost'])}, to {x['route_to']}" for x in a) + ")"
+               if a else "") + ". "
+            f"6. Commitments: {money(c['total_unused_cost'])} a month paid for and unused"
+            + (f"; renewal due: {', '.join(x['id'] + ' (ends ' + x['ends'] + ')' for x in renewals)}" if renewals else "")
+            + ". "
+            f"7. AI (Bedrock): {money(ai_cost['derived']['spend'])}, {ai_cost['derived']['share_of_cloud_bill_pct']}% of the bill. "
+            "Top actions by monthly value: "
+            + "; ".join(f"{i + 1}. {x['action']}, about {money(x['monthly_value'])} a month, owner {x['owner']}"
+                        for i, x in enumerate(actions[:3]))
+            + ". Savings are estimates to validate with the owning teams; their delivery costs aren't known yet, so run "
+              "evaluate_investment with them before committing. Northwind is an illustrative company, so the figures are modelled."
+        )
+        sources = [spend, unit, budgets, outlook, pareto, alerts, commits, savings, ai_cost, tags]
+        results, seen = [], set()
+        for s in sources:
+            for r in s["results"]:
+                if r["source"] not in seen:
+                    seen.add(r["source"])
+                    results.append(r)
+        answer = self._answer("What should leadership know about cloud cost this month?", summary, results)
+        answer["derived"] = {
+            "source": "cost_review in finops/assistant/tools.py, from the other tools' results",
+            "month": last["charge_month"],
+            "actions": actions,
+            "sections": {"budgets": b, "year_end": {k: o[k] for k in ("period", "over_at_year_end", "total_budgeted_teams")},
+                         "incidents": a, "driver_check": dc,
+                         "commitments": {k: c[k] for k in ("total_unused_cost", "under_used", "renewals_due")},
+                         "ai": {k: ai_cost["derived"][k] for k in ("spend", "share_of_cloud_bill_pct", "per_1000_orders")},
+                         "tag_coverage_pct": pct_tagged},
+        }
+        return answer
+
     def describe_data(self) -> dict:
         """Tables, columns and tips for writing a query. No figures, so no gate needed."""
         return {"tables": schema.TABLES, "tips": schema.TIPS, "max_rows": MAX_ROWS}
