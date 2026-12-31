@@ -208,6 +208,13 @@ def build_server(tools: FinOpsTools) -> MCPServer:
         return guarded(tools.ai_spend, routine_share_pct)
 
     @mcp.tool(annotations=READ_ONLY)
+    def cost_review() -> dict:
+        """The monthly cost review for leadership, on one page: spend against orders, budgets and the
+        year-end outlook, ownership, the biggest driver, incidents, commitments, AI spend, and the top
+        three actions by monthly value with their owners. Drawn from the other tools, latest month."""
+        return guarded(tools.cost_review)
+
+    @mcp.tool(annotations=READ_ONLY)
     def describe_data() -> dict:
         """Tables and columns available to run_query, what each column means, and tips. Call this
         before writing a query."""

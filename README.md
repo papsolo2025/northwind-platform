@@ -43,6 +43,7 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - An AI FinOps assistant, built as an MCP server, that answers cost questions only from checked data, with its SQL attached to every answer
 - Business cases for every saving: NPV, IRR, payback, ROI and the benefit-cost ratio, with the saving taken from the data and the costs and cost of capital as stated inputs
 - Anomaly alerts built as a framework, not a dashboard: a control chart per account and service, consecutive days merged into one incident, known events suppressed, each incident routed to the owning team and checked against orders, with Datadog-ready event payloads
+- A monthly cost review for leadership on one page: spend against orders, budgets, ownership, the biggest driver, incidents, commitments, AI spend, and the top actions by monthly value with their owners
 - FinOps for AI: Amazon Bedrock spend by model and team, its cost per 1,000 orders, estimated tokens, and the saving from routing routine work to a smaller model
 - Commitment management across AWS and Azure: utilization and unused cost for each Reserved Instance, Savings Plan and Azure Reservation, coverage by compute and database family, and renewals flagged 90 days ahead
 - A decision tree for Savings Plans: each commitment option against usage growing, staying or falling, with its expected monetary value and worst case, and a recommendation that stays within the risk threshold
@@ -120,7 +121,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-167 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+171 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -136,6 +137,7 @@ Each stage in plain terms, with the technical detail underneath.
 | [Anomaly alerts](finops/tests/test_anomaly.py) (9) | Consecutive days become one incident; known events suppressed; routing to the owner or to triage; severity; demand can explain a small rise; the driver check and the team-check switch; Datadog payload shape; Northwind's planted spike found, and nothing else; tested over real MCP calls |
 | [Forecast by team and product](finops/tests/test_forecast_by.py) (6) | Each group's projection matches a single projection; a falling unit cost still gives low below high; groups with too little history are listed, not guessed; Northwind's teams and products, untagged included; tested over real MCP calls |
 | [FinOps for AI](finops/tests/test_ai_spend.py) (5) | The routing saving and token estimates on simple numbers; the routine share can be changed and is checked; a model with no price is refused; Northwind's Bedrock spend; tested over real MCP calls |
+| [Cost review](finops/tests/test_cost_review.py) (4) | Every section present; actions ranked by monthly value, each with an owner; every figure traces to a query, listed once; tested over real MCP calls |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
 
@@ -154,7 +156,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 167 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 171 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -173,7 +175,7 @@ Expected: the gate reports 11 passed in Athena, and the report shows all 11 find
 
 The assistant is an MCP (Model Context Protocol) server: an AI client such as Claude Desktop connects to it and answers cost questions by calling its tools. Every tool is read-only.
 
-1. Eight fixed tools answer the common questions: data quality, monthly spend, cost by team, AWS and Azure compared, cost per 1,000 orders, tag coverage, savings opportunities and cost spikes.
+1. Fixed tools answer the common questions. Lab 3 started with eight (data quality, monthly spend, cost by team, AWS and Azure compared, cost per 1,000 orders, tag coverage, savings opportunities and cost spikes); Labs 4 and 5 brought the total to 21 (with describe_data and run_query), adding forecasts, budgets, business cases, commitments, anomaly alerts, AI spend and a monthly cost review for leadership. The server lists them all.
 2. For anything else, `describe_data` explains the tables and columns, and `run_query` runs one SQL query the AI writes, inside strict limits: a single SELECT, only the Northwind tables, at most 200 rows returned and, in AWS, at most 1 GB scanned.
 
 Every answer carries a plain-language summary, the rows, the SQL and where it came from, so any figure can be checked. Before giving a figure, the assistant runs the 11-check quality gate; if a check fails, it refuses and names the check.

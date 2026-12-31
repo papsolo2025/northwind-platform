@@ -15,6 +15,7 @@ TOOL_NAMES = {
     "describe_data", "run_query", "forecast_spend", "budget_vs_actual", "plan_budget",
     "evaluate_investment", "year_end_outlook", "cost_pareto", "commitment_decision",
     "commitment_utilization", "anomaly_alerts", "ai_spend",
+    "cost_review",
 }
 
 
