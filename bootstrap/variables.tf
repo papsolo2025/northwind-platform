@@ -45,6 +45,26 @@ variable "github_repo" {
   }
 }
 
+variable "github_owner_id" {
+  description = "Numeric ID of the repository owner, as GitHub puts it in the OIDC subject (gh api repos/OWNER/REPO --jq .owner.id)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_owner_id))
+    error_message = "github_owner_id must be the owner's numeric ID, for example 12345678."
+  }
+}
+
+variable "github_repo_id" {
+  description = "Numeric ID of the repository, as GitHub puts it in the OIDC subject (gh api repos/OWNER/REPO --jq .id)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]+$", var.github_repo_id))
+    error_message = "github_repo_id must be the repository's numeric ID, for example 123456789."
+  }
+}
+
 variable "alert_email" {
   description = "Where cost alerts go. Stored in the northwind-controls workspace."
   type        = string

@@ -16,7 +16,7 @@ aws sso login                     # your own identity, once
 terraform login                   # HCP Terraform token
 export TF_CLOUD_ORGANIZATION=<your HCP org>
 cd bootstrap
-cp terraform.tfvars.example terraform.tfvars   # edit
+cp terraform.tfvars.example terraform.tfvars   # edit; github_owner_id and github_repo_id: gh api repos/OWNER/REPO --jq '.owner.id, .id'
 terraform init && terraform apply
 ```
 
