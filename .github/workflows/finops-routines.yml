@@ -1,0 +1,63 @@
+# Lab 11: the FinOps routines, run on a schedule so nothing depends on someone remembering to ask.
+#
+# daily    7:00 am Pacific           anomaly incidents; an issue only when there is one
+# weekly   Monday 7:05 am Pacific    budgets against actuals, forecast by team
+# monthly  2nd of the month, 7:10 am the leadership cost review, commitments, year-end outlook
+#
+# Times are cron in UTC (15:00 UTC = 7:00 am PST). GitHub may start a scheduled run a few minutes
+# late, and runs schedules only on the default branch. "Run workflow" starts any routine by hand.
+#
+# Phase 1 reads freshly generated Northwind data, so it needs no AWS access. Phase 2 reads Athena
+# through OIDC with a read-only routines role.
+name: finops-routines
+
+on:
+  schedule:
+    - cron: "0 15 * * *"     # daily
+    - cron: "5 15 * * 1"     # weekly, Mondays
+    - cron: "10 15 2 * *"    # monthly, the 2nd
+  workflow_dispatch:
+    inputs:
+      routine:
+        description: Which routine to run
+        type: choice
+        options: [daily, weekly, monthly]
+        default: daily
+      post_issue:
+        description: Open a GitHub issue with the result
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write # open the routine's issue; nothing else
+
+concurrency:
+  group: finops-routines-${{ github.event.schedule || inputs.routine }}
+  cancel-in-progress: false
+
+jobs:
+  routine:
+    name: finops routine
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The same pinned image as the pytest job.
+    container: python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
+    env:
+      PIP_ROOT_USER_ACTION: ignore
+      ROUTINE: ${{ github.event_name == 'workflow_dispatch' && inputs.routine || (github.event.schedule == '5 15 * * 1' && 'weekly') || (github.event.schedule == '10 15 2 * *' && 'monthly') || 'daily' }}
+      POST: ${{ github.event_name == 'schedule' || inputs.post_issue }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install dependencies
+        run: pip install --no-cache-dir -r requirements-dev.txt
+      - name: generate Northwind data (Phase 1)
+        run: python finops/generator/generate_northwind.py --out /tmp/northwind
+      - name: run the ${{ env.ROUTINE }} routine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$POST" = "true" ]; then FLAG=--post-issue; else FLAG=; fi
+          python finops/routines/run.py --routine "$ROUTINE" --local /tmp/northwind --out /tmp/report $FLAG
