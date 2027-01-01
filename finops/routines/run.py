@@ -5,7 +5,9 @@
 
 Each routine calls the assistant's tested tools directly, without the AI, so the same data gives
 the same report every time, at no AI cost. It writes the report as Markdown (to --out and to the
-GitHub job summary) and, with --post-issue, opens a GitHub issue for people to act on.
+GitHub job summary) and sends it where people work: --notify github,slack,jira opens a GitHub
+issue, posts to Slack and creates Jira tickets (finops/routines/notify.py). --post-issue is short
+for --notify github.
 
 - daily:   anomaly incidents. An issue only when there is one: a quiet day posts nothing.
 - weekly:  budgets against actuals, and the forecast by team.
@@ -23,6 +25,7 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,10 +33,12 @@ if str(ROOT) not in sys.path:  # run as a script from anywhere in the repo
     sys.path.insert(0, str(ROOT))
 
 from finops.assistant.tools import DataNotTrusted, FinOpsTools  # noqa: E402
+from finops.routines import notify  # noqa: E402
 
 ROUTINES = ("daily", "weekly", "monthly")
 LABEL = "finops-routine"
 GATE_FAILED = 2
+NOTIFY_FAILED = 1
 
 
 @dataclass
@@ -44,6 +49,8 @@ class Report:
     post: bool                      # open an issue for it?
     labels: list[str] = field(default_factory=list)
     gate_passed: bool = True
+    slack: list[str] = field(default_factory=list)    # the lines of the Slack message
+    tickets: list[dict] = field(default_factory=list)  # Jira work items: summary, lines, labels, response
 
 
 def money(v: float) -> str:
@@ -87,9 +94,17 @@ def daily(tools: FinOpsTools) -> Report:
               f"against {a['derived']['driver_check']['orders_growth_pct']:+.1f}% orders."
             + footer(tools, [a]))
     worst = max(alerts, key=lambda x: x["excess_cost"])
+    tickets = [{"summary": f"FinOps incident: {x['service']} in {x['account']}, {x['start']} to {x['end']}",
+                "lines": [x["explanation"], f"Owner: {x['route_to']}. Severity: {x['severity']}.",
+                          "Confirm the cause, or add the planned event to finops/anomaly_rules.yaml."],
+                "labels": ["finops", "finops-incident", f"team-{x['route_to']}", f"severity-{x['severity']}"],
+                "response": x["severity"]} for x in alerts]
+    slack = [f"{x['severity'].upper()}: {x['service']} in {x['account']}, {money(x['excess_cost'])} over normal, "
+             f"owner {x['route_to']}" for x in alerts]
     return Report("daily", f"FinOps daily: {len(alerts)} incident(s), largest {money(worst['excess_cost'])} in "
                            f"{worst['account']} ({month})",
-                  body, post=True, labels=[f"team:{o}" for o in owners] + ["finops-daily"])
+                  body, post=True, labels=[f"team:{o}" for o in owners] + ["finops-daily"],
+                  slack=slack, tickets=tickets)
 
 
 def weekly(tools: FinOpsTools) -> Report:
@@ -104,8 +119,10 @@ def weekly(tools: FinOpsTools) -> Report:
             f"Untagged spend, which no budget covers: {money(d['untagged_spend'])} ({d['untagged_share_pct']}% of spend).\n\n"
             f"Forecast by team, next 3 months (low to high):\n\n| Team | Range |\n| --- | --- |\n{fc}"
             + footer(tools, [b, f]))
+    slack = [f"Over budget: {', '.join(d['over']) or 'none'}", f"At risk: {', '.join(d['at_risk']) or 'none'}",
+             f"Untagged, no budget: {money(d['untagged_spend'])} ({d['untagged_share_pct']}%)"]
     return Report("weekly", f"FinOps weekly: {len(d['over'])} team(s) over budget ({d['month']})", body,
-                  post=True, labels=["finops-weekly"])
+                  post=True, labels=["finops-weekly"], slack=slack)
 
 
 def monthly(tools: FinOpsTools) -> Report:
@@ -123,8 +140,24 @@ def monthly(tools: FinOpsTools) -> Report:
             f"{commits}\n\n### Year-end outlook ({o['derived']['period']['from']} to {o['derived']['period']['to']})\n\n"
             "| Team | Budget (BAC) | Estimate (EAC) | Variance (VAC) | TCPI |\n| --- | --- | --- | --- | --- |\n"
             f"{yo}" + footer(tools, [r, c, o]))
+    top = r["derived"]["actions"][:3]
+    ticket = {"summary": f"FinOps monthly cost review ({r['derived']['month']})",
+              "lines": ["Actions, largest first:"]
+              + [f"{i + 1}. {x['action']}: about {money(x['monthly_value'])} a month, owner {x['owner']}"
+                 for i, x in enumerate(r["derived"]["actions"][:5])]
+              + ["Savings are estimates until the owning team confirms them."],
+              "labels": ["finops", "finops-review"], "response": "review"}
+    slack = [f"{x['action']}: about {money(x['monthly_value'])} a month ({x['owner']})" for x in top]
     return Report("monthly", f"FinOps monthly cost review ({r['derived']['month']})", body,
-                  post=True, labels=["finops-monthly"])
+                  post=True, labels=["finops-monthly"], slack=slack, tickets=[ticket])
+
+
+def data_failed(routine: str, body: str) -> Report:
+    title = f"FinOps {routine}: data failed its quality checks, no figures this run"
+    return Report(routine, title, body, post=True, labels=["finops-data-quality"], gate_passed=False,
+                  slack=["No figures this run: the bill did not match the invoice.", "Reload the month and rerun the gate."],
+                  tickets=[{"summary": f"FinOps data failed its quality checks ({date.today().isoformat()})",
+                            "lines": [body[:2000]], "labels": ["finops", "finops-data-quality"], "response": "data"}])
 
 
 def run(routine: str, tools: FinOpsTools) -> Report:
@@ -133,15 +166,13 @@ def run(routine: str, tools: FinOpsTools) -> Report:
     gate = tools.data_quality(force=True)
     if not gate["passed"]:
         failed = "\n".join(f"- {c['check']}: {c['detail']}" for c in gate["checks"] if not c["passed"])
-        return Report(routine, f"FinOps {routine}: data failed its quality checks, no figures this run",
-                      f"The bill did not match the invoice, so this run gives no figures.\n\nFailed checks:\n{failed}\n\n"
-                      "Reload the month and rerun the gate; the next run will report as normal.",
-                      post=True, labels=["finops-data-quality"], gate_passed=False)
+        return data_failed(routine, f"The bill did not match the invoice, so this run gives no figures.\n\n"
+                                    f"Failed checks:\n{failed}\n\nReload the month and rerun the gate; the next run "
+                                    "will report as normal.")
     try:
         return {"daily": daily, "weekly": weekly, "monthly": monthly}[routine](tools)
     except DataNotTrusted as exc:  # the gate can fail between checks; never report figures then
-        return Report(routine, f"FinOps {routine}: data failed its quality checks, no figures this run",
-                      str(exc), post=True, labels=["finops-data-quality"], gate_passed=False)
+        return data_failed(routine, str(exc))
 
 
 # ---------- GitHub issues ----------
@@ -181,8 +212,10 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--athena", action="store_true", help="query finops.northwind_curated in Athena")
     ap.add_argument("--control", help="control_totals.json (default: <local>/control_totals.json)")
     ap.add_argument("--out", help="folder to write report.md and report.json into")
-    ap.add_argument("--post-issue", action="store_true",
-                    help="open a GitHub issue (needs GITHUB_TOKEN and GITHUB_REPOSITORY)")
+    ap.add_argument("--post-issue", action="store_true", help="short for --notify github")
+    ap.add_argument("--notify", default="",
+                    help="comma-separated: github (GITHUB_TOKEN, GITHUB_REPOSITORY), slack (SLACK_WEBHOOK_URL), "
+                         "jira (JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY)")
     args = ap.parse_args(argv)
 
     if args.local:
@@ -207,12 +240,65 @@ def main(argv: list[str] | None = None) -> int:
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as fh:
             fh.write(text)
-    if args.post_issue:
-        if report.post:
-            print(post_issue(report, os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]))
+    targets = {t.strip() for t in args.notify.split(",") if t.strip()} | ({"github"} if args.post_issue else set())
+    unknown = targets - {"github", "slack", "jira"}
+    if unknown:
+        ap.error(f"unknown --notify target(s): {', '.join(sorted(unknown))}")
+    notified_ok = deliver(report, targets, os.environ)
+    if not report.gate_passed:
+        return GATE_FAILED
+    return 0 if notified_ok else NOTIFY_FAILED
+
+
+def deliver(report: Report, targets: set[str], env, opener=urllib.request.urlopen, today: date | None = None) -> bool:
+    """Send the report to each target. A missing setting skips that target; an error is printed and
+    makes the run fail, after the other targets have had their turn."""
+    if not report.post:
+        if targets:
+            print("nothing to act on: no issue, message or ticket")
+        return True
+    ok, link = True, None
+    today = today or date.today()
+
+    def missing(*names):
+        gone = [n for n in names if not env.get(n)]
+        return f"not set: {', '.join(gone)}" if gone else None
+
+    if "github" in targets:
+        if why := missing("GITHUB_TOKEN", "GITHUB_REPOSITORY"):
+            print(f"github skipped, {why}")
         else:
-            print("nothing to act on: no issue opened")
-    return 0 if report.gate_passed else GATE_FAILED
+            try:
+                result = post_issue(report, env["GITHUB_REPOSITORY"], env["GITHUB_TOKEN"], opener=opener)
+                link = result.split(": ", 1)[1]
+                print(f"github: {result}")
+            except Exception as exc:  # noqa: BLE001 - report and carry on to the next target
+                ok = False
+                print(f"github failed: {exc}")
+    if "slack" in targets:
+        if why := missing("SLACK_WEBHOOK_URL"):
+            print(f"slack skipped, {why}")
+        else:
+            try:
+                print("slack: " + notify.post_slack(env["SLACK_WEBHOOK_URL"],
+                                                    notify.slack_payload(report.title, report.slack, link), opener))
+            except Exception as exc:  # noqa: BLE001
+                ok = False
+                print(f"slack failed: {exc}")
+    if "jira" in targets and report.tickets:
+        if why := missing("JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"):
+            print(f"jira skipped, {why}")
+        else:
+            try:
+                jira = notify.Jira(env["JIRA_BASE_URL"], env["JIRA_EMAIL"], env["JIRA_API_TOKEN"],
+                                   env["JIRA_PROJECT_KEY"], opener)
+                for t in report.tickets:
+                    item = {**t, "lines": t["lines"] + ([f"GitHub issue: {link}"] if link else [])}
+                    print(f"jira: {jira.create(item, today)}")
+            except Exception as exc:  # noqa: BLE001
+                ok = False
+                print(f"jira failed: {exc}")
+    return ok
 
 
 if __name__ == "__main__":
