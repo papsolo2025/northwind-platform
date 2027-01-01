@@ -6,6 +6,15 @@ resource "aws_iam_openid_connect_provider" "github" {
   thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
 }
 
+locals {
+  github_owner = split("/", var.github_repo)[0]
+  github_name  = split("/", var.github_repo)[1]
+  github_main_subjects = [
+    "repo:${local.github_owner}@${var.github_owner_id}/${local.github_name}@${var.github_repo_id}:ref:refs/heads/main",
+    "repo:${var.github_repo}:ref:refs/heads/main",
+  ]
+}
+
 data "aws_iam_policy_document" "github_trust" {
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
@@ -18,11 +27,14 @@ data "aws_iam_policy_document" "github_trust" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Only workflows on main in this repo.
+    # Only workflows on main in this repo. GitHub's subject now carries the owner's and the
+    # repository's numeric IDs (repo:OWNER@ID/REPO@ID:ref:...), which can't be reused if the
+    # repo is deleted and recreated under the same name. We accept that form, pinned to our IDs,
+    # and the plain form for tokens that still use it. Both mean main of this repository only.
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      values   = local.github_main_subjects
     }
   }
 }

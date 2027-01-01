@@ -151,3 +151,15 @@ def test_workflow_uses_oidc_only_for_athena():
     assert run_step["env"]["AWS_ROUTINES_ROLE_ARN"] == "${{ secrets.AWS_ROUTINES_ROLE_ARN }}"
     assert "--athena --control aws" in run_step["run"]
     assert not any("aws-actions" in s.get("uses", "") for s in steps)       # no third-party action
+
+
+def test_github_trust_accepts_the_id_subject_for_main_only():
+    """GitHub's subject carries the owner and repository IDs; the rule must match it, for main only."""
+    tf = (ROOT / "bootstrap/github_oidc.tf").read_text()
+    assert "repo:${local.github_owner}@${var.github_owner_id}/${local.github_name}@${var.github_repo_id}:ref:refs/heads/main" in tf
+    assert "repo:${var.github_repo}:ref:refs/heads/main" in tf
+    assert 'test     = "StringEquals"\n      variable = "token.actions.githubusercontent.com:sub"' in tf  # no wildcards
+    variables = (ROOT / "bootstrap/variables.tf").read_text()
+    assert 'variable "github_owner_id"' in variables and 'variable "github_repo_id"' in variables
+    assert not re.search(r"@\d+", tf)                                        # IDs live in tfvars, not the code
+
