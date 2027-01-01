@@ -4,11 +4,17 @@ from __future__ import annotations
 import time
 
 import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+
+
+class AthenaUnavailable(RuntimeError):
+    """Athena could not answer: no access, no table, a failed or slow query. Never a reason to guess."""
 
 
 class AthenaRunner:
-    def __init__(self, workgroup: str = "finops", database: str = "finops", region: str | None = None):
-        self.client = boto3.client("athena", region_name=region)
+    def __init__(self, workgroup: str = "finops", database: str = "finops", region: str | None = None,
+                 session=None):
+        self.client = (session or boto3).client("athena", region_name=region)
         self.workgroup = workgroup
         self.database = database
 
@@ -16,7 +22,15 @@ class AthenaRunner:
         return self.query_table(sql, timeout_s)[1]
 
     def query_table(self, sql: str, timeout_s: int = 120) -> tuple[list[str], list[tuple]]:
-        """Return (column names, rows)."""
+        """Return (column names, rows). Any failure is raised as AthenaUnavailable."""
+        try:
+            return self._query_table(sql, timeout_s)
+        except AthenaUnavailable:
+            raise
+        except (BotoCoreError, ClientError, RuntimeError, TimeoutError) as exc:
+            raise AthenaUnavailable(str(exc)) from exc
+
+    def _query_table(self, sql: str, timeout_s: int) -> tuple[list[str], list[tuple]]:
         qid = self.client.start_query_execution(
             QueryString=sql,
             WorkGroup=self.workgroup,

@@ -2,6 +2,7 @@
 
     python finops/routines/run.py --routine daily --local data/northwind
     python finops/routines/run.py --routine monthly --athena --control data/northwind/control_totals.json
+    python finops/routines/run.py --routine daily --athena --control aws     # in GitHub Actions (part 2)
 
 Each routine calls the assistant's tested tools directly, without the AI, so the same data gives
 the same report every time, at no AI cost. It writes the report as Markdown (to --out and to the
@@ -15,12 +16,19 @@ for --notify github.
 
 The quality gate runs first. If the data fails it, the report says so and gives no figures,
 and the script exits 2, which fails the pipeline: nobody gets numbers that don't match the bill.
+If Athena can't be reached at all (no access, no table, a failed query), the report says that
+instead, with no figures, and the script also exits 2.
+
+With --athena in GitHub Actions, AWS_ROUTINES_ROLE_ARN names the read-only routines role; the job
+signs in to it through OIDC (finops/common/aws_session.py), so no AWS keys are stored anywhere.
+--control aws reads the control totals from the raw bucket, where the load script put them.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -33,6 +41,7 @@ if str(ROOT) not in sys.path:  # run as a script from anywhere in the repo
     sys.path.insert(0, str(ROOT))
 
 from finops.assistant.tools import DataNotTrusted, FinOpsTools  # noqa: E402
+from finops.common.athena import AthenaUnavailable  # noqa: E402
 from finops.routines import notify  # noqa: E402
 
 ROUTINES = ("daily", "weekly", "monthly")
@@ -160,9 +169,34 @@ def data_failed(routine: str, body: str) -> Report:
                             "lines": [body[:2000]], "labels": ["finops", "finops-data-quality"], "response": "data"}])
 
 
+def redact(text: str) -> str:
+    """Remove AWS account IDs: this text goes to a public GitHub issue, and masking only covers the log."""
+    return re.sub(r"(?<!\d)\d{12}(?!\d)", "<account>", text)
+
+
+def data_unreachable(routine: str, reason: str) -> Report:
+    reason = redact(reason)
+    title = f"FinOps {routine}: could not reach the cost data, no figures this run"
+    body = (f"The routine could not read the bill in Athena, so this run gives no figures.\n\n"
+            f"What AWS said: {reason[:500]}\n\nCheck the routines role (secret AWS_ROUTINES_ROLE_ARN), that the "
+            "data platform is deployed and that finops.northwind_curated exists; then run the routine again.")
+    return Report(routine, title, body, post=True, labels=["finops-data-quality"], gate_passed=False,
+                  slack=["No figures this run: the routine could not reach the cost data.",
+                         "Check the routines role and the data platform, then rerun."],
+                  tickets=[{"summary": f"FinOps routine could not reach the cost data ({date.today().isoformat()})",
+                            "lines": [body[:2000]], "labels": ["finops", "finops-data-quality"], "response": "data"}])
+
+
 def run(routine: str, tools: FinOpsTools) -> Report:
     if routine not in ROUTINES:
         raise ValueError(f"routine must be one of {', '.join(ROUTINES)}")
+    try:
+        return _run(routine, tools)
+    except AthenaUnavailable as exc:  # no data at all is also a reason to give no figures
+        return data_unreachable(routine, str(exc))
+
+
+def _run(routine: str, tools: FinOpsTools) -> Report:
     gate = tools.data_quality(force=True)
     if not gate["passed"]:
         failed = "\n".join(f"- {c['check']}: {c['detail']}" for c in gate["checks"] if not c["passed"])
@@ -210,7 +244,9 @@ def main(argv: list[str] | None = None) -> int:
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--local", help="folder with generated Northwind CSVs")
     src.add_argument("--athena", action="store_true", help="query finops.northwind_curated in Athena")
-    ap.add_argument("--control", help="control_totals.json (default: <local>/control_totals.json)")
+    ap.add_argument("--control", help="control_totals.json (default: <local>/control_totals.json), or 'aws' to "
+                                      "read it from the raw bucket")
+    ap.add_argument("--region", default=os.environ.get("AWS_REGION", "us-west-2"))
     ap.add_argument("--out", help="folder to write report.md and report.json into")
     ap.add_argument("--post-issue", action="store_true", help="short for --notify github")
     ap.add_argument("--notify", default="",
@@ -218,18 +254,18 @@ def main(argv: list[str] | None = None) -> int:
                          "jira (JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY)")
     args = ap.parse_args(argv)
 
-    if args.local:
-        from finops.common.athena import LocalRunner
-        runner = LocalRunner(args.local)
-    else:
-        from finops.common.athena import AthenaRunner
-        runner = AthenaRunner()
     control_path = args.control or (str(Path(args.local) / "control_totals.json") if args.local else None)
     if not control_path:
         ap.error("--athena needs --control, the control totals to reconcile against")
-    tools = FinOpsTools(runner, json.loads(Path(control_path).read_text()))
+    if control_path == "aws" and args.local:
+        ap.error("--control aws goes with --athena")
 
-    report = run(args.routine, tools)
+    if args.local:
+        from finops.common.athena import LocalRunner
+        tools = FinOpsTools(LocalRunner(args.local), json.loads(Path(control_path).read_text()))
+        report = run(args.routine, tools)
+    else:
+        report = athena_report(args.routine, args.region, control_path)
     text = f"# {report.title}\n\n{report.body}\n"
     print(text)
     if args.out:
@@ -248,6 +284,23 @@ def main(argv: list[str] | None = None) -> int:
     if not report.gate_passed:
         return GATE_FAILED
     return 0 if notified_ok else NOTIFY_FAILED
+
+
+def athena_report(routine: str, region: str, control_path: str, env=os.environ) -> Report:
+    """Sign in (OIDC in GitHub Actions), read the control totals, and run the routine against Athena.
+    Any AWS failure before the first query becomes the same 'could not reach the data' report."""
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    from finops.common import aws_session
+    from finops.common.athena import AthenaRunner
+    try:
+        sess = aws_session.session(region, env.get("AWS_ROUTINES_ROLE_ARN"), env)
+        control = (aws_session.control_totals(sess, env) if control_path == "aws"
+                   else json.loads(Path(control_path).read_text()))
+        runner = AthenaRunner(region=region, session=sess)
+    except (BotoCoreError, ClientError, RuntimeError, OSError, ValueError) as exc:
+        return data_unreachable(routine, str(exc))
+    return run(routine, FinOpsTools(runner, control))
 
 
 def deliver(report: Report, targets: set[str], env, opener=urllib.request.urlopen, today: date | None = None) -> bool:
