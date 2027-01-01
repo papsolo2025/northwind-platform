@@ -43,6 +43,7 @@ The targets are modelled for Northwind; the Roadmap shows which parts are built.
 - An AI FinOps assistant, built as an MCP server, that answers cost questions only from checked data, with its SQL attached to every answer
 - Business cases for every saving: NPV, IRR, payback, ROI and the benefit-cost ratio, with the saving taken from the data and the costs and cost of capital as stated inputs
 - Anomaly alerts built as a framework, not a dashboard: a control chart per account and service, consecutive days merged into one incident, known events suppressed, each incident routed to the owning team and checked against orders, with Datadog-ready event payloads
+- Scheduled FinOps routines: a daily anomaly check, a weekly budget and forecast report, and the monthly leadership review, run by GitHub Actions and posted as GitHub issues with owners, so nothing depends on someone remembering to ask
 - A monthly cost review for leadership on one page: spend against orders, budgets, ownership, the biggest driver, incidents, commitments, AI spend, and the top actions by monthly value with their owners
 - FinOps for AI: Amazon Bedrock spend by model and team, its cost per 1,000 orders, estimated tokens, and the saving from routing routine work to a smaller model
 - Commitment management across AWS and Azure: utilization and unused cost for each Reserved Instance, Savings Plan and Azure Reservation, coverage by compute and database family, and renewals flagged 90 days ahead
@@ -121,7 +122,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-171 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+180 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -138,6 +139,7 @@ Each stage in plain terms, with the technical detail underneath.
 | [Forecast by team and product](finops/tests/test_forecast_by.py) (6) | Each group's projection matches a single projection; a falling unit cost still gives low below high; groups with too little history are listed, not guessed; Northwind's teams and products, untagged included; tested over real MCP calls |
 | [FinOps for AI](finops/tests/test_ai_spend.py) (5) | The routing saving and token estimates on simple numbers; the routine share can be changed and is checked; a model with no price is refused; Northwind's Bedrock spend; tested over real MCP calls |
 | [Cost review](finops/tests/test_cost_review.py) (4) | Every section present; actions ranked by monthly value, each with an owner; every figure traces to a query, listed once; tested over real MCP calls |
+| [Routines](finops/tests/test_routines.py) (9) | Daily, weekly and monthly reports carry the right sections and owners; a quiet day opens no issue; a failed gate gives no figures and exits 2 to fail the pipeline; issues open with labels, and a re-run doesn't open a duplicate |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
 
@@ -156,7 +158,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 171 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 180 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -170,6 +172,24 @@ python finops/scripts/run_report.py --local data/northwind
 ```
 
 Expected: the gate reports 11 passed in Athena, and the report shows all 11 finding queries giving the same answer in Athena and DuckDB.
+
+### Scheduled routines (Lab 11)
+
+The routines run the assistant's tested tools on a schedule, without the AI, so the same data gives the same report and nothing depends on someone remembering to ask. `.github/workflows/finops-routines.yml` runs them; `finops/routines/run.py` writes each report.
+
+| Routine | When (Pacific) | Reports | Issue |
+| --- | --- | --- | --- |
+| Daily | 7:00 am | Anomaly incidents, each with its owner and dollar impact | Only when there is an incident, labelled with the owning team |
+| Weekly | Monday 7:05 am | Budgets against actuals, forecast by team | Always |
+| Monthly | 2nd of the month, 7:10 am | Leadership cost review, commitments and renewals, year-end outlook | Always |
+
+The quality gate runs first: if the data fails it, the issue says so, gives no figures, and the job fails. A re-run doesn't open a duplicate issue. Run one by hand from Actions, finops-routines, Run workflow, or locally:
+
+```bash
+python finops/routines/run.py --routine monthly --local data/northwind
+```
+
+Part 1 reads freshly generated Northwind data, so it needs no AWS access; part 2 points it at Athena.
 
 ### The FinOps assistant (Lab 3)
 
@@ -275,6 +295,9 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part d: commitments: RI, Savings Plan and Azure Reservation utilization, coverage by family, renewals; the bill gains compute families, a product tag and Amazon Bedrock lines, with every total unchanged
   - [x] Part e: anomaly alerts: control charts, incidents routed by team, false-alarm controls, a driver check against orders, Datadog event payloads
 - [ ] Lab 11: automated daily, weekly and monthly cost routines
+  - [x] Part 1: scheduled routines in GitHub Actions on generated data, results as GitHub issues with owners; the quality gate runs first and a failure posts no figures
+  - [ ] Part 2: routines read Athena through OIDC with a read-only routines role
+  - [ ] Part 3: cost control plane: budget alarm to a ticket, Cloud Custodian dry run
 
 ## Design decisions
 
