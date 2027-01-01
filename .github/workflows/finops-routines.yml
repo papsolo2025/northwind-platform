@@ -7,8 +7,12 @@
 # Times are cron in UTC (15:00 UTC = 7:00 am PST). GitHub may start a scheduled run a few minutes
 # late, and runs schedules only on the default branch. "Run workflow" starts any routine by hand.
 #
-# Phase 1 reads freshly generated Northwind data, so it needs no AWS access. Phase 2 reads Athena
-# through OIDC with a read-only routines role.
+# Where the data comes from:
+#   local   freshly generated Northwind data, no AWS access (Phase 1, the default)
+#   athena  the curated bill in Athena, through OIDC with the read-only routines role (Phase 2).
+#           Secret AWS_ROUTINES_ROLE_ARN is the role (bootstrap output github_routines_role_arn).
+# Scheduled runs use the repository variable ROUTINES_SOURCE (local if unset), so switching the
+# schedule to Athena is a settings change, not a code change. "Run workflow" asks each time.
 #
 # Results go to a GitHub issue, Slack (#finops, secret SLACK_WEBHOOK_URL) and Jira (project in
 # variable JIRA_PROJECT_KEY; secrets JIRA_EMAIL and JIRA_API_TOKEN). Any destination whose settings
@@ -31,10 +35,16 @@ on:
         description: Send the result to GitHub, Slack and Jira
         type: boolean
         default: true
+      source:
+        description: Where the data comes from
+        type: choice
+        options: [local, athena]
+        default: local
 
 permissions:
   contents: read
-  issues: write # open the routine's issue; nothing else
+  issues: write   # open the routine's issue
+  id-token: write # ask GitHub for an OIDC token, swapped for the read-only AWS role (athena only)
 
 concurrency:
   group: finops-routines-${{ github.event.schedule || inputs.routine }}
@@ -51,16 +61,20 @@ jobs:
       PIP_ROOT_USER_ACTION: ignore
       ROUTINE: ${{ github.event_name == 'workflow_dispatch' && inputs.routine || (github.event.schedule == '5 15 * * 1' && 'weekly') || (github.event.schedule == '10 15 2 * *' && 'monthly') || 'daily' }}
       POST: ${{ github.event_name == 'schedule' || inputs.post_issue }}
+      SOURCE: ${{ github.event_name == 'workflow_dispatch' && inputs.source || vars.ROUTINES_SOURCE || 'local' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: install dependencies
         run: pip install --no-cache-dir -r requirements-dev.txt
-      - name: generate Northwind data (Phase 1)
+      - name: generate Northwind data (local source)
+        if: env.SOURCE == 'local'
         run: python finops/generator/generate_northwind.py --out /tmp/northwind
-      - name: run the ${{ env.ROUTINE }} routine
+      - name: run the ${{ env.ROUTINE }} routine (${{ env.SOURCE }})
         env:
+          AWS_REGION: us-west-2
+          AWS_ROUTINES_ROLE_ARN: ${{ secrets.AWS_ROUTINES_ROLE_ARN }}
           GITHUB_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
@@ -69,4 +83,5 @@ jobs:
           JIRA_PROJECT_KEY: ${{ vars.JIRA_PROJECT_KEY }}
         run: |
           if [ "$POST" = "true" ]; then NOTIFY=github,slack,jira; else NOTIFY=; fi
-          python finops/routines/run.py --routine "$ROUTINE" --local /tmp/northwind --out /tmp/report --notify "$NOTIFY"
+          if [ "$SOURCE" = "athena" ]; then DATA="--athena --control aws"; else DATA="--local /tmp/northwind"; fi
+          python finops/routines/run.py --routine "$ROUTINE" $DATA --out /tmp/report --notify "$NOTIFY"

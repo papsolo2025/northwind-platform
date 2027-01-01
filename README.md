@@ -122,7 +122,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-188 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+198 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -140,6 +140,7 @@ Each stage in plain terms, with the technical detail underneath.
 | [FinOps for AI](finops/tests/test_ai_spend.py) (5) | The routing saving and token estimates on simple numbers; the routine share can be changed and is checked; a model with no price is refused; Northwind's Bedrock spend; tested over real MCP calls |
 | [Cost review](finops/tests/test_cost_review.py) (4) | Every section present; actions ranked by monthly value, each with an owner; every figure traces to a query, listed once; tested over real MCP calls |
 | [Routines](finops/tests/test_routines.py) (9) | Daily, weekly and monthly reports carry the right sections and owners; a quiet day opens no issue; a failed gate gives no figures and exits 2 to fail the pipeline; issues open with labels, and a re-run doesn't open a duplicate |
+| [Routines in Athena](finops/tests/test_routines_athena.py) (10) | The job swaps GitHub's OIDC token for the routines role and masks the account ID; outside Actions the usual credentials are used; control totals come from the raw bucket; an Athena failure, or no OIDC permission, gives a "could not reach the data" report with no figures and no account ID, and exits 2; the role grants only Athena, the catalog, reads of the data and Athena's own results, with KMS only through the FinOps key |
 | [Slack and Jira](finops/tests/test_notify.py) (8) | An incident reaches GitHub, Slack and Jira, with the Slack message linking the issue and the ticket due in working days; no duplicate Jira ticket; a project with no due-date field still gets its ticket; a missing setting skips only that destination; a quiet day sends nothing; a failed destination fails the run after the others |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
@@ -159,7 +160,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 188 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 198 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -190,7 +191,9 @@ The quality gate runs first: if the data fails it, every destination says so wit
 python finops/routines/run.py --routine monthly --local data/northwind
 ```
 
-Part 1 reads freshly generated Northwind data, so it needs no AWS access; part 2 points it at Athena.
+**Where the data comes from.** By default the routines run on freshly generated Northwind data, so they need no AWS access. With the source set to `athena` they read the curated bill in Athena instead (part 2). The job asks GitHub for a short-lived OIDC token and swaps it with AWS STS for 30-minute credentials for `northwind-github-routines`, a role that can only run Athena queries in the `finops` workgroup, read the catalog and the data, write Athena's own results and use the FinOps data key through S3. It trusts only this repository's main branch. No AWS keys are stored anywhere, and no third-party action is used. The control totals come from the raw bucket, where the load script put them, so the gate still compares two independent sources. If AWS can't be reached (no access, no table, a failed query), every destination says so with no figures and the job fails; the account ID is masked in the log and removed from the issue, message and ticket.
+
+To turn it on: apply `bootstrap` (it adds the role), save its output `github_routines_role_arn` as the secret `AWS_ROUTINES_ROLE_ARN`, then run the workflow by hand with source `athena`. Once that run is right, set the repository variable `ROUTINES_SOURCE` to `athena` and the schedule follows, with no code change.
 
 ### The FinOps assistant (Lab 3)
 
@@ -297,8 +300,8 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part e: anomaly alerts: control charts, incidents routed by team, false-alarm controls, a driver check against orders, Datadog event payloads
 - [ ] Lab 11: automated daily, weekly and monthly cost routines
   - [x] Part 1: scheduled routines in GitHub Actions on generated data, results as GitHub issues with owners; the quality gate runs first and a failure posts no figures
-  - [x] Part 1b: results also go to Slack (#finops) and Jira (FINOPS tickets with owners and due dates), without duplicates
-  - [ ] Part 2: routines read Athena through OIDC with a read-only routines role
+  - [x] Part 1b: results also go to Slack (#finops) and Jira (tickets with owners and due dates), without duplicates
+  - [x] Part 2: routines read Athena through OIDC with a read-only routines role; no stored keys, no third-party action
   - [ ] Part 3: cost control plane: budget alarm to a ticket, Cloud Custodian dry run
 
 ## Design decisions
