@@ -1,0 +1,18 @@
+# The Argo CD project every team application belongs to. It limits what Git can deploy:
+# only from this repository, only into team-* namespaces, and no cluster-wide objects except
+# the team's own namespace. A manifest that tries anything else is refused, not applied.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: northwind
+  namespace: argocd
+spec:
+  description: Northwind team applications (Lab 6)
+  sourceRepos:
+    - https://github.com/papsolo2025/northwind-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: team-*
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace

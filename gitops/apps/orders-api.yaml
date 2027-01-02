@@ -1,0 +1,25 @@
+# The checkout team's Orders API. Argo CD keeps the cluster equal to gitops/orders-api on main:
+# a merged change is applied within about three minutes, something deleted from Git is removed
+# (prune), and a change made by hand in the cluster is put back (selfHeal).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders-api
+  namespace: argocd
+  labels:
+    team: checkout
+spec:
+  project: northwind
+  source:
+    repoURL: https://github.com/papsolo2025/northwind-platform.git
+    targetRevision: main
+    path: gitops/orders-api
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team-checkout
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

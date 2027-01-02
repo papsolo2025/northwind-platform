@@ -1,0 +1,20 @@
+# Lab 6: the Orders API, as Argo CD deploys it (gitops/apps/orders-api.yaml).
+# The code ships as a ConfigMap generated from app.py. The name gets a hash of the content,
+# so changing app.py changes the Deployment and rolls the pods, all through Git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: team-checkout
+labels:
+  - pairs:
+      app.kubernetes.io/name: orders-api
+      app.kubernetes.io/part-of: northwind
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+configMapGenerator:
+  - name: orders-api-code
+    files:
+      - app.py

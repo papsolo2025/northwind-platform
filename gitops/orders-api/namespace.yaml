@@ -1,0 +1,11 @@
+# One namespace per team. team and cost_center are the same keys as the AWS cost tags, so
+# OpenCost (Lab 10) can put the cluster's cost next to the AWS bill, by the same owner.
+# CC-1030 is checkout's cost centre in this modelled company.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-checkout
+  labels:
+    team: checkout
+    cost_center: CC-1030
+    environment: dev
