@@ -126,6 +126,23 @@ jobs:
       - name: policy check on every Terraform file
         run: conftest test --parser hcl2 --combine --policy policy --data policy/guardrails.yaml $(git ls-files '*.tf')
 
+  # Cloud Custodian policies (Lab 11, part 3): validated on every pull request with the same
+  # locked install the weekly dry run uses, so a broken policy can't merge. No AWS access.
+  custodian:
+    name: custodian (validate)
+    runs-on: ubuntu-latest
+    container: python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
+    env:
+      PIP_ROOT_USER_ACTION: ignore
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install Cloud Custodian (pinned, every package hash-checked)
+        run: pip install --no-cache-dir --require-hashes -r finops/custodian/requirements.txt
+      - name: validate the policies
+        run: custodian validate finops/custodian/policies.yml
+
   # Python tests and the data quality gate (Lab 2). Runs in the same base image
   # as the dev container, so CI and Codespaces use the same Python. No extra
   # third-party action is needed: the image already has Python and pip.

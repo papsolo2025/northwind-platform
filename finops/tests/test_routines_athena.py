@@ -132,7 +132,7 @@ def test_routines_role_is_read_only_and_scoped():
     assert "data.aws_iam_policy_document.github_trust.json" in tf           # main branch of this repo only
     assert "ReadOnlyAccess" not in tf and '"*"' not in tf                    # no broad grants
     actions = re.findall(r'"([a-z0-9-]+:[A-Za-z*]+)"', tf)
-    assert actions and all(a.split(":")[0] in {"athena", "glue", "s3", "kms"} for a in actions)
+    assert actions and all(a.split(":")[0] in {"athena", "glue", "s3", "kms", "budgets"} for a in actions)
     writes = [a for a in actions if a.split(":")[1].startswith(("Put", "Delete", "Create", "Update"))]
     assert writes == ["s3:PutObject"]                                        # Athena's own results only
     assert "athena-results/results/*" in tf and "alias/finops-data" in tf

@@ -2,7 +2,7 @@
 
 - Slack: a short message to the #finops channel through an incoming webhook. The URL is a secret.
 - Jira: one ticket per item a routine says needs doing (an incident, the monthly review, a failed
-  data check), in the FINOPS project, through Jira Cloud's REST API with an API token. Before
+  data check, a budget at risk), in the project named by JIRA_PROJECT_KEY, through Jira Cloud's REST API with an API token. Before
   creating one, it searches for an open ticket with the same summary, so a re-run never duplicates.
 
 Every destination is optional: if its settings aren't there, it is skipped with a note, and the

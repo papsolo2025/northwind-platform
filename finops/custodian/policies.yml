@@ -1,0 +1,81 @@
+# Cloud Custodian policies for the weekly dry run (Lab 11, part 3).
+#
+# The workflow always runs these with --dryrun: Custodian finds the resources and records what it
+# WOULD do, and changes nothing. Each policy still names its action, so the report says exactly
+# what the fix would be, and so the fix is ready if the team later decides to let it run.
+#
+# Two safety limits hold even if --dryrun were ever removed:
+#   - every policy only matches resources tagged environment=dev;
+#   - every action is one the northwind-github-finops role may do, and that role may do it
+#     only to resources tagged environment=dev (bootstrap/github_oidc.tf, CustodianDevFixes).
+# No policy deletes or terminates anything.
+
+policies:
+  # A volume attached to nothing still costs its full price every month.
+  - name: ebs-unattached
+    resource: aws.ebs
+    description: Unattached EBS volumes in dev. Would tag them for deletion in 14 days.
+    filters:
+      - "tag:environment": dev
+      - State: available
+    actions:
+      - type: mark-for-op
+        tag: custodian_cleanup
+        op: delete
+        days: 14
+
+  # An Elastic IP that isn't attached is charged by the hour.
+  - name: eip-unassociated
+    resource: aws.elastic-ip
+    description: Elastic IPs in dev that aren't attached to anything. Would release them.
+    filters:
+      - "tag:environment": dev
+      - AssociationId: absent
+    actions:
+      - type: release
+
+  # Logs kept forever grow every month. 30 days is the dev standard.
+  - name: log-groups-without-retention
+    resource: aws.log-group
+    description: Log groups in dev that keep logs forever. Would set retention to 30 days.
+    filters:
+      - "tag:environment": dev
+      - retentionInDays: absent
+    actions:
+      - type: retention
+        days: 30
+
+  # Without a lifecycle policy, every image ever pushed is stored and paid for.
+  - name: ecr-without-lifecycle
+    resource: aws.ecr
+    description: ECR repositories in dev with no lifecycle policy. Would keep the last 10 images.
+    filters:
+      - "tag:environment": dev
+      - type: lifecycle-rule
+        state: false
+    actions:
+      - type: set-lifecycle
+        state: true
+        rules:
+          - rulePriority: 1
+            description: keep the last 10 images
+            selection:
+              tagStatus: any
+              countType: imageCountMoreThan
+              countNumber: 10
+            action:
+              type: expire
+
+  # Spend without a team or cost centre can't be charged back (see the tag coverage tool).
+  - name: ec2-missing-cost-tags
+    resource: aws.ec2
+    description: Instances in dev without a team or cost_center tag. Would tag them for review.
+    filters:
+      - "tag:environment": dev
+      - or:
+          - "tag:team": absent
+          - "tag:cost_center": absent
+    actions:
+      - type: tag
+        key: finops_review
+        value: missing-cost-tags
