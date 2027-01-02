@@ -66,6 +66,23 @@ def test_report_reads_a_saved_answer(tmp_path, capsys):
     assert "team-platform" in capsys.readouterr().out
 
 
+def test_report_asks_opencost_for_the_idle_line(monkeypatch):
+    """OpenCost ignores parameters it doesn't know, so a wrong name fails silently: check the query."""
+    import io
+    from finops.opencost import report
+    asked = []
+
+    def fake_urlopen(url, timeout):
+        asked.append(url)
+        return io.BytesIO(json.dumps(SAMPLE).encode())
+
+    monkeypatch.setattr(report.urllib.request, "urlopen", fake_urlopen)
+    report.fetch("http://localhost:9003", "1h", "namespace")
+    [url] = asked
+    assert url.startswith("http://localhost:9003/allocation/compute?")
+    assert "includeIdle=true" in url and "accumulate=true" in url and "aggregate=namespace" in url
+
+
 # ---------- prices ----------
 
 def test_prices_split_an_m7g_large():
