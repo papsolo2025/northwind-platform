@@ -1,0 +1,7 @@
+# Only the finops package goes into the build, without tests, caches or local data.
+*
+!finops/
+finops/tests/
+finops/terraform/
+**/__pycache__/
+**/*.pyc

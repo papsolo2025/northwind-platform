@@ -1,0 +1,18 @@
+# Lab 16: the FinOps agent, as Argo CD deploys it (gitops/apps/finops-agent.yaml).
+# The image is built from finops/agent/Dockerfile and imported into k3d by
+# platform/scripts/lab16-agent.sh; the callers' tokens are a Secret that script creates,
+# never a file in Git. A release is a new image tag in deployment.yaml, merged through a PR.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: team-platform
+labels:
+  - pairs:
+      app.kubernetes.io/name: finops-agent
+      app.kubernetes.io/part-of: northwind
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - networkpolicy.yaml

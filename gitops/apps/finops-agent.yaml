@@ -1,0 +1,24 @@
+# The platform team's FinOps agent (Lab 16). Same rules as the Orders API: Argo CD keeps the
+# cluster equal to gitops/finops-agent on main, removes what Git removes, and undoes hand edits.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: finops-agent
+  namespace: argocd
+  labels:
+    team: platform
+spec:
+  project: northwind
+  source:
+    repoURL: https://github.com/papsolo2025/northwind-platform.git
+    targetRevision: main
+    path: gitops/finops-agent
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team-platform
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

@@ -50,6 +50,13 @@ def test_orders_api_serves_health_orders_and_metrics():
         srv.shutdown()
 
 
+# Exception (Lab 16): our own images, built in the codespace and loaded straight into k3d, have
+# no registry digest yet. They are allowed only with imagePullPolicy Never, so the cluster never
+# pulls that name from anywhere. Trivy reports the same gap (KSV-0125). The fix is a registry:
+# CI pushes the image and writes its digest into Git, and then this exception goes.
+LOCAL_IMAGE_PREFIX = "northwind/"
+
+
 def test_every_workload_is_pinned_limited_and_locked_down():
     deployments = of_kind("Deployment")
     assert deployments
@@ -58,7 +65,10 @@ def test_every_workload_is_pinned_limited_and_locked_down():
         assert pod["securityContext"]["runAsNonRoot"] is True, f
         assert pod.get("automountServiceAccountToken") is False, f
         for c in pod["containers"]:
-            assert re.search(r"@sha256:[0-9a-f]{64}$", c["image"]), f"{f}: image not pinned by digest"
+            if c.get("imagePullPolicy") == "Never" and c["image"].startswith(LOCAL_IMAGE_PREFIX):
+                pass  # the one exception: see LOCAL_IMAGE_PREFIX
+            else:
+                assert re.search(r"@sha256:[0-9a-f]{64}$", c["image"]), f"{f}: image not pinned by digest"
             r = c["resources"]
             assert {"cpu", "memory"} <= set(r["requests"]) and {"cpu", "memory"} <= set(r["limits"]), f
             sc = c["securityContext"]
@@ -130,3 +140,8 @@ def test_orders_api_stops_cleanly_on_sigterm():
         if proc.poll() is None:
             proc.kill()
 
+
+def test_orders_api_grace_period_is_capped():
+    """NW-82 follow-up: a pod stopped before its SIGTERM handler loads waits 10 s, not 30."""
+    [(_, dep)] = [(f, d) for f, d in of_kind("Deployment") if d["metadata"]["name"] == "orders-api"]
+    assert dep["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] == 10

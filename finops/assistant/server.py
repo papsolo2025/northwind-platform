@@ -70,8 +70,11 @@ def explain_error(exc: Exception) -> str:
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 
-def build_server(tools: FinOpsTools) -> MCPServer:
-    mcp = MCPServer("northwind-finops", instructions=INSTRUCTIONS, version="0.2.0")
+def build_server(tools: FinOpsTools, middleware=None) -> MCPServer:
+    """The MCP server with every tool. middleware (Lab 16) wraps each request: the HTTP service
+    uses it for rate limits, timeouts, metrics and the audit log. stdio runs without it."""
+    mcp = MCPServer("northwind-finops", instructions=INSTRUCTIONS, version="0.2.0",
+                    middleware=list(middleware or []))
 
     def guarded(fn, *args):
         try:

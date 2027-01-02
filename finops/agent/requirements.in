@@ -1,0 +1,12 @@
+# Lab 16: what the agent image needs, and nothing else. requirements.txt is compiled from this
+# file with every package pinned and hashed:
+#   uv pip compile finops/agent/requirements.in --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 -o finops/agent/requirements.txt
+mcp==2.4.0
+uvicorn==0.58.0
+prometheus-client==0.27.0
+duckdb==2.0.1
+pandas==3.1.2
+numpy
+pyyaml
+boto3
