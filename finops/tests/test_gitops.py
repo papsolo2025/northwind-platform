@@ -3,12 +3,19 @@
 deploy this repository's main branch into team namespaces."""
 import importlib.util
 import json
+import os
 import re
+import signal
+import socket
+import subprocess
+import sys
 import threading
+import time
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,3 +104,29 @@ def test_lab6_script_checks_argo_cd_before_applying_it():
     assert re.search(r"^ARGOCD_SHA256=[0-9a-f]{64}$", script, re.M)
     assert script.index("sha256sum -c") < script.index('kubectl apply -n argocd')
     assert f"argo-cd/${{ARGOCD_VERSION}}/manifests/install.yaml" in script and version.startswith("v3.")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM is a Linux signal; CI runs this on Linux")
+def test_orders_api_stops_cleanly_on_sigterm():
+    """Kubernetes stops a pod with SIGTERM. The app must exit 0 within seconds, not wait to be killed."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, str(GITOPS / "orders-api/app.py")],
+                            env={**os.environ, "PORT": str(port)}, stdout=subprocess.PIPE, text=True)
+    try:
+        for _ in range(50):                                                   # wait until it answers
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.1)
+        started = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=5) == 0                                      # without the handler: -15
+        assert time.monotonic() - started < 3
+        assert "SIGTERM received" in proc.stdout.read()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
