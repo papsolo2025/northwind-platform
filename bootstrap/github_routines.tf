@@ -1,8 +1,9 @@
 # Lab 11 part 2: a role for the scheduled FinOps routines, and nothing else.
 #
-# The routines only read: they run Athena queries over the curated bill and read the control
-# totals. So this role is narrower than northwind-github-finops: no ReadOnlyAccess, no writes
-# outside the Athena results folder, and KMS use only through the FinOps data key.
+# The routines only read: they run Athena queries over the curated bill, read the control
+# totals and, in part 3, read this account's budgets. So this role is narrower than
+# northwind-github-finops: no ReadOnlyAccess, no writes outside the Athena results folder,
+# and KMS use only through the FinOps data key.
 # It trusts the same GitHub OIDC provider, and only workflows on main in this repo.
 #
 # Bucket names follow the data platform's pattern (finops-dp-<account>-<name>), so this file
@@ -74,6 +75,13 @@ data "aws_iam_policy_document" "github_routines" {
     sid       = "WriteQueryResults"
     actions   = ["s3:PutObject", "s3:GetObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
     resources = ["arn:aws:s3:::${local.data_prefix}-athena-results/results/*"]
+  }
+
+  # Part 3: the daily routine reads this account's own budgets. Read only.
+  statement {
+    sid       = "ViewTheBudgets"
+    actions   = ["budgets:ViewBudget"]
+    resources = ["arn:aws:budgets::${local.account}:budget/*"]
   }
 
   # Everything is encrypted with the FinOps data key. Use it only through S3, and only that key.

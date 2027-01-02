@@ -22,6 +22,8 @@ instead, with no figures, and the script also exits 2.
 With --athena in GitHub Actions, AWS_ROUTINES_ROLE_ARN names the read-only routines role; the job
 signs in to it through OIDC (finops/common/aws_session.py), so no AWS keys are stored anywhere.
 --control aws reads the control totals from the raw bucket, where the load script put them.
+In Athena mode the daily routine also checks this account's own AWS budgets (aws_budget.py) and
+raises a ticket when spend or the forecast reaches the limit.
 """
 from __future__ import annotations
 
@@ -300,7 +302,14 @@ def athena_report(routine: str, region: str, control_path: str, env=os.environ) 
         runner = AthenaRunner(region=region, session=sess)
     except (BotoCoreError, ClientError, RuntimeError, OSError, ValueError) as exc:
         return data_unreachable(routine, str(exc))
-    return run(routine, FinOpsTools(runner, control))
+    report = run(routine, FinOpsTools(runner, control))
+    if routine == "daily" and report.gate_passed:  # part 3: the account's own budgets
+        from finops.routines import aws_budget
+        try:
+            report = aws_budget.apply(report, aws_budget.read(sess))
+        except (BotoCoreError, ClientError) as exc:
+            report = aws_budget.apply(report, None, error=redact(str(exc)))
+    return report
 
 
 def deliver(report: Report, targets: set[str], env, opener=urllib.request.urlopen, today: date | None = None) -> bool:

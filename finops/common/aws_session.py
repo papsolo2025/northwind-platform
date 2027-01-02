@@ -71,3 +71,27 @@ def control_totals(sess, env=os.environ, s3_client=None) -> dict:
     s3 = s3_client or sess.client("s3")
     body = s3.get_object(Bucket=f"finops-dp-{account}-raw", Key="control/control_totals.json")["Body"].read()
     return json.loads(body)
+
+
+def write_token_file(path: str, env=os.environ, opener=urllib.request.urlopen) -> None:
+    """For tools that sign in themselves (Cloud Custodian): write GitHub's OIDC token to a file.
+
+    With AWS_ROLE_ARN and AWS_WEB_IDENTITY_TOKEN_FILE set, boto3, and so any tool built on it,
+    swaps the token for the role's credentials on its own. The token is short-lived and only
+    useful with a role whose trust policy accepts this repository's main branch."""
+    role = env.get("AWS_ROLE_ARN", "")
+    mask(role, env)
+    mask(role.split(":")[4] if role.count(":") >= 5 else "", env)
+    token = github_oidc_token(env, opener)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # readable by this job only
+    with os.fdopen(fd, "w") as fh:
+        fh.write(token)
+
+
+if __name__ == "__main__":  # python -m finops.common.aws_session oidc-token FILE
+    import sys
+
+    if len(sys.argv) != 3 or sys.argv[1] != "oidc-token":
+        sys.exit("usage: python -m finops.common.aws_session oidc-token FILE")
+    write_token_file(sys.argv[2])
+    print(f"GitHub OIDC token written to {sys.argv[2]}")

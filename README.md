@@ -122,7 +122,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-199 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+208 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -141,6 +141,7 @@ Each stage in plain terms, with the technical detail underneath.
 | [Cost review](finops/tests/test_cost_review.py) (4) | Every section present; actions ranked by monthly value, each with an owner; every figure traces to a query, listed once; tested over real MCP calls |
 | [Routines](finops/tests/test_routines.py) (9) | Daily, weekly and monthly reports carry the right sections and owners; a quiet day opens no issue; a failed gate gives no figures and exits 2 to fail the pipeline; issues open with labels, and a re-run doesn't open a duplicate |
 | [Routines in Athena](finops/tests/test_routines_athena.py) (11) | The job swaps GitHub's OIDC token for the routines role and masks the account ID; outside Actions the usual credentials are used; control totals come from the raw bucket; an Athena failure, or no OIDC permission, gives a "could not reach the data" report with no figures and no account ID, and exits 2; the role grants only Athena, the catalog, reads of the data and Athena's own results, with KMS only through the FinOps key; the GitHub trust rule matches GitHub's ID-based subject for main only, with the IDs kept out of the code |
+| [Custodian and budgets](finops/tests/test_custodian_budget.py) (9) | Every Custodian policy only matches dev and uses a fix the role may make, never a delete; the workflow always dry-runs, from a fully hash-checked install; the report lists findings with a monthly cost estimate and no account ID; a quiet week opens nothing and a re-run doesn't duplicate; a budget over its limit raises a high ticket even on a quiet day, a forecast over it a medium one, one within it a single line; unreadable budgets are noted, not fatal; the routines role may only view budgets |
 | [Slack and Jira](finops/tests/test_notify.py) (8) | An incident reaches GitHub, Slack and Jira, with the Slack message linking the issue and the ticket due in working days; no duplicate Jira ticket; a project with no due-date field still gets its ticket; a missing setting skips only that destination; a quiet day sends nothing; a failed destination fails the run after the others |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
@@ -160,7 +161,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 199 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 208 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -192,6 +193,8 @@ python finops/routines/run.py --routine monthly --local data/northwind
 ```
 
 **Where the data comes from.** By default the routines run on freshly generated Northwind data, so they need no AWS access. With the source set to `athena` they read the curated bill in Athena instead (part 2). The job asks GitHub for a short-lived OIDC token and swaps it with AWS STS for 30-minute credentials for `northwind-github-routines`, a role that can only run Athena queries in the `finops` workgroup, read the catalog and the data, write Athena's own results and use the FinOps data key through S3. It trusts only this repository's main branch, matched on GitHub's subject, which carries the owner's and repository's numeric IDs. No AWS keys are stored anywhere, and no third-party action is used. The control totals come from the raw bucket, where the load script put them, so the gate still compares two independent sources. If AWS can't be reached (no access, no table, a failed query), every destination says so with no figures and the job fails; the account ID is masked in the log and removed from the issue, message and ticket.
+
+**Budgets and clean-up (part 3).** In Athena mode the daily routine also reads this account's own AWS budgets: the platform's real spend, not the modelled bill. Actual spend at or over a limit raises a high ticket (2 working days), a forecast over it a medium one (5), once per budget per month; otherwise the report gets one line. AWS Budgets' own emails reach one inbox with no owner or due date; this gives the same signal an owner and a deadline. Separately, `.github/workflows/custodian.yml` runs a Cloud Custodian **dry run** every Monday at 7:15 am: five policies in `finops/custodian/policies.yml` find unattached volumes, idle Elastic IPs, log groups kept forever, image repositories with no clean-up and instances with no cost owner, and `finops/custodian/summarise.py` turns the result into one issue a week with a cost estimate. Nothing is changed: every policy only matches resources tagged environment=dev, every fix is one the role may make there, none deletes, and the workflow always passes `--dryrun`. Custodian installs from its own lock file with every package hash-checked, and CI validates the policies on every pull request.
 
 To turn it on: apply `bootstrap` (it adds the role), save its output `github_routines_role_arn` as the secret `AWS_ROUTINES_ROLE_ARN`, then run the workflow by hand with source `athena`. Once that run is right, set the repository variable `ROUTINES_SOURCE` to `athena` and the schedule follows, with no code change.
 
@@ -298,11 +301,11 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part c+: project-finance metrics: year-end outlook (EAC, VAC, TCPI), benefit-cost ratio, budget reserve, Pareto analysis, and a decision tree (EMV) for Savings Plans
   - [x] Part d: commitments: RI, Savings Plan and Azure Reservation utilization, coverage by family, renewals; the bill gains compute families, a product tag and Amazon Bedrock lines, with every total unchanged
   - [x] Part e: anomaly alerts: control charts, incidents routed by team, false-alarm controls, a driver check against orders, Datadog event payloads
-- [ ] Lab 11: automated daily, weekly and monthly cost routines
+- [x] Lab 11: automated daily, weekly and monthly cost routines
   - [x] Part 1: scheduled routines in GitHub Actions on generated data, results as GitHub issues with owners; the quality gate runs first and a failure posts no figures
   - [x] Part 1b: results also go to Slack (#finops) and Jira (tickets with owners and due dates), without duplicates
   - [x] Part 2: routines read Athena through OIDC with a read-only routines role; no stored keys, no third-party action
-  - [ ] Part 3: cost control plane: budget alarm to a ticket, Cloud Custodian dry run
+  - [x] Part 3: cost control plane: the account's AWS budget to a Jira ticket, and a weekly Cloud Custodian dry run that reports and changes nothing
 
 ## Design decisions
 

@@ -1,0 +1,61 @@
+# Lab 11, part 3: a weekly Cloud Custodian dry run. It lists what the policies would fix in the
+# dev account (idle volumes and IPs, logs kept forever, image repos with no clean-up, instances
+# with no cost owner) and changes nothing: Custodian always runs with --dryrun here.
+#
+# Mondays 7:15 am Pacific (15:15 UTC), after the weekly routine, or by hand from "Run workflow".
+# Signs in to AWS through OIDC as northwind-github-finops (secret AWS_FINOPS_ROLE_ARN): read-only,
+# plus a few fixes it may make only to resources tagged environment=dev. No AWS keys are stored.
+# A finding opens one GitHub issue a week (label finops-custodian); a quiet week opens none.
+name: custodian-dry-run
+
+on:
+  schedule:
+    - cron: "15 15 * * 1" # Mondays
+  workflow_dispatch:
+    inputs:
+      post_issue:
+        description: Open a GitHub issue if anything is found
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write   # the weekly finding issue
+  id-token: write # GitHub's OIDC token, swapped for the AWS role
+
+concurrency:
+  group: custodian-dry-run
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: custodian dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The same pinned image as the pytest job.
+    container: python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3
+    env:
+      PIP_ROOT_USER_ACTION: ignore
+      AWS_DEFAULT_REGION: us-west-2
+      POST: ${{ github.event_name == 'schedule' || inputs.post_issue }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install Cloud Custodian (pinned, every package hash-checked)
+        run: pip install --no-cache-dir --require-hashes -r finops/custodian/requirements.txt
+      - name: validate the policies
+        run: custodian validate finops/custodian/policies.yml
+      - name: dry run (changes nothing)
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_FINOPS_ROLE_ARN }}
+        run: |
+          python -m finops.common.aws_session oidc-token "$RUNNER_TEMP/oidc-token"
+          export AWS_WEB_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/oidc-token" AWS_ROLE_SESSION_NAME="custodian-dry-run-$GITHUB_RUN_ID"
+          custodian run --dryrun --region us-west-2 -s /tmp/custodian finops/custodian/policies.yml
+      - name: report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$POST" = "true" ]; then FLAG=--post-issue; else FLAG=; fi
+          python finops/custodian/summarise.py /tmp/custodian $FLAG
