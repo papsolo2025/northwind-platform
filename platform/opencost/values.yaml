@@ -1,0 +1,40 @@
+# Lab 10: OpenCost prices every pod in the cluster and adds them up by namespace, team or label.
+# Values for the opencost chart, version pinned in gitops/apps/opencost.yaml. Its images are
+# pinned by digest in the chart itself.
+#
+# How a pod is priced: for each hour, the larger of what it requested and what it used, for
+# CPU and for memory, times the price of CPU and memory. What a pod requested but didn't use
+# is paid for anyway: that gap is the idle cost right-sizing goes after.
+opencost:
+  exporter:
+    defaultClusterId: northwind-k3d
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        cpu: 500m         # the chart sets no CPU limit; our rule is requests and limits everywhere
+        memory: 1Gi
+
+  prometheus:
+    internal:
+      enabled: true
+      serviceName: prometheus-server   # from gitops/apps/prometheus.yaml (release "prometheus")
+      namespaceName: monitoring
+      port: 80
+
+  ui:
+    enabled: true
+
+  # k3d has no cloud price list, so OpenCost uses these. They split the on-demand price of an
+  # m7g.large (2 vCPU, 8 GiB, $0.0816 an hour in us-west-2) into CPU and memory:
+  #   2 x $0.0281 + 8 x $0.0032 = $0.0818 an hour.
+  # Modelled prices for a modelled company: good for comparing teams, not for an invoice.
+  customPricing:
+    enabled: true
+    provider: custom
+    costModel:
+      description: Northwind local pricing (m7g.large equivalent, on-demand)
+      CPU: "0.0281"       # $ per vCPU-hour
+      RAM: "0.0032"       # $ per GiB-hour
+      storage: "0.00011"  # $ per GiB-hour (gp3 at $0.08 per GiB-month)

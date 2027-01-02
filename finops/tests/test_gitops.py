@@ -94,15 +94,19 @@ def test_argo_cd_deploys_only_this_repo_on_main_into_team_namespaces():
     apps = of_kind("Application")
     assert {d["metadata"]["name"] for _, d in apps} >= {"root", "orders-api"}
     for f, d in apps:
-        src = d["spec"]["source"]
-        assert src["repoURL"] == REPO and src["targetRevision"] == "main", f
         auto = d["spec"]["syncPolicy"]["automated"]
         assert auto["prune"] is True and auto["selfHeal"] is True, f
+        if d["spec"]["project"] == "platform-tools":
+            continue  # shared tools from pinned upstream charts: see test_opencost.py
+        src = d["spec"]["source"]
+        assert src["repoURL"] == REPO and src["targetRevision"] == "main", f
         if d["metadata"]["name"] != "root":
             assert d["spec"]["project"] == "northwind", f
             assert d["spec"]["destination"]["namespace"].startswith("team-"), f
             assert (ROOT / src["path"] / "kustomization.yaml").exists(), f
-    (_, project), = of_kind("AppProject")
+    projects = {d["metadata"]["name"]: d for _, d in of_kind("AppProject")}
+    assert set(projects) == {"northwind", "platform-tools"}
+    project = projects["northwind"]
     assert project["spec"]["sourceRepos"] == [REPO]
     assert [x["namespace"] for x in project["spec"]["destinations"]] == ["team-*"]
     assert project["spec"]["clusterResourceWhitelist"] == [{"group": "", "kind": "Namespace"}]
