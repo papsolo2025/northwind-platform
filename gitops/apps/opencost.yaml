@@ -1,0 +1,40 @@
+# OpenCost: what each namespace, team and pod costs to run (Lab 10).
+# Two sources: the publisher's chart at one exact version, and our settings from this
+# repository (the $values reference). Upgrading is a reviewed change to targetRevision;
+# changing a setting is a reviewed change to platform/opencost/values.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: opencost
+  namespace: argocd
+  labels:
+    team: platform
+spec:
+  project: platform-tools
+  sources:
+    - repoURL: https://opencost.github.io/opencost-helm-chart
+      chart: opencost
+      targetRevision: 2.5.37
+      helm:
+        valueFiles:
+          - $values/platform/opencost/values.yaml
+    - repoURL: https://github.com/papsolo2025/northwind-platform.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: opencost
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    # The namespace carries the same owner keys as the team namespaces, so OpenCost reports
+    # the cost of the tools themselves against the platform team.
+    managedNamespaceMetadata:
+      labels:
+        team: platform
+        cost_center: CC-1010
+        environment: dev

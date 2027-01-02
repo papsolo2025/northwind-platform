@@ -254,9 +254,10 @@ def test_agent_network_is_closed():
     [pol] = _docs(AGENT / "networkpolicy.yaml")
     assert pol["spec"]["policyTypes"] == ["Ingress", "Egress"]
     assert pol["spec"]["egress"] == []  # no way out
-    [rule] = pol["spec"]["ingress"]
-    [peer] = rule["from"]
-    assert peer["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "traefik"}
+    peers = {(r["from"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"],
+              r["from"][0]["podSelector"]["matchLabels"]["app.kubernetes.io/name"]) for r in pol["spec"]["ingress"]}
+    assert peers == {("kube-system", "traefik"), ("monitoring", "prometheus")}  # the ingress and the metrics reader
+    assert all(len(r["from"]) == 1 and r["ports"] == [{"port": "http"}] for r in pol["spec"]["ingress"])
     [ing] = _docs(AGENT / "ingress.yaml")
     paths = [p["path"] for r in ing["spec"]["rules"] for p in r["http"]["paths"]]
     assert paths == ["/mcp"]  # health and metrics are not published

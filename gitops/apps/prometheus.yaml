@@ -1,0 +1,40 @@
+# Prometheus, the metrics store OpenCost reads (Lab 10).
+# Two sources: the publisher's chart at one exact version, and our settings from this
+# repository (the $values reference). Upgrading is a reviewed change to targetRevision;
+# changing a setting is a reviewed change to platform/monitoring/prometheus-values.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prometheus
+  namespace: argocd
+  labels:
+    team: platform
+spec:
+  project: platform-tools
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: prometheus
+      targetRevision: 31.4.0
+      helm:
+        valueFiles:
+          - $values/platform/monitoring/prometheus-values.yaml
+    - repoURL: https://github.com/papsolo2025/northwind-platform.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    # The namespace carries the same owner keys as the team namespaces, so OpenCost reports
+    # the cost of the tools themselves against the platform team.
+    managedNamespaceMetadata:
+      labels:
+        team: platform
+        cost_center: CC-1010
+        environment: dev

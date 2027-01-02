@@ -1,0 +1,54 @@
+# Lab 10: Prometheus, the metrics store OpenCost reads. Values for the prometheus chart
+# (prometheus-community), version pinned in gitops/apps/prometheus.yaml.
+#
+# Kept as small as the lab allows, because it shares a 4-core codespace: one server, two days
+# of data, and none of the extras. OpenCost needs two kinds of metric:
+#   - what each pod requested and what each node offers: OpenCost emits these itself, so the
+#     chart's kube-state-metrics stays off;
+#   - what each container actually used (CPU seconds, memory): the kubelet's cAdvisor, scraped
+#     by the chart's kubernetes-nodes-cadvisor job through the API server.
+# The extra job at the end scrapes OpenCost, so its metrics are stored too.
+
+alertmanager:
+  enabled: false          # alerting comes with the SLO work, not here
+prometheus-pushgateway:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false          # host metrics; cost allocation doesn't use them
+kube-state-metrics:
+  enabled: false          # OpenCost emits the request and capacity metrics itself
+
+server:
+  global:
+    scrape_interval: 1m
+    scrape_timeout: 10s
+  retention: 2d
+  persistentVolume:
+    enabled: true         # k3s's local-path storage: data survives a pod restart
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+
+scrapeConfigs:
+  prometheus-pushgateway:
+    enabled: false        # no pushgateway, so nothing to scrape
+
+extraScrapeConfigs: |
+  - job_name: opencost
+    # OpenCost's series carry their own namespace, pod and container labels. honor_labels keeps
+    # them instead of replacing them with the labels of the OpenCost pod itself.
+    honor_labels: true
+    scrape_interval: 1m
+    scrape_timeout: 10s
+    metrics_path: /metrics
+    scheme: http
+    dns_sd_configs:
+      - names:
+          - opencost.opencost
+        type: A
+        port: 9003

@@ -1,0 +1,29 @@
+# The Argo CD project for shared platform tools (Lab 10): tools every team relies on but no
+# team owns, installed from their publishers' Helm charts. Kept apart from the team project
+# so each stays narrow: team apps may come only from this repository, and tools may come only
+# from these two chart repositories (with their settings from this repository), only into
+# their own two namespaces, and may create only the cluster-wide objects they need: their
+# namespaces, and the cluster roles both charts use to read (never change) the cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform-tools
+  namespace: argocd
+spec:
+  description: Shared platform tools from pinned upstream charts (Lab 10)
+  sourceRepos:
+    - https://prometheus-community.github.io/helm-charts
+    - https://opencost.github.io/opencost-helm-chart
+    - https://github.com/papsolo2025/northwind-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: monitoring
+    - server: https://kubernetes.default.svc
+      namespace: opencost
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding

@@ -2,6 +2,11 @@ apiVersion: v1
 kind: Service
 metadata:
   name: orders-api
+  annotations:
+    # Lab 10: Prometheus's kubernetes-service-endpoints job scrapes every service marked like this.
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: /metrics
 spec:
   selector:
     app: orders-api

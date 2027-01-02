@@ -1,4 +1,5 @@
-# In: only the ingress controller (Traefik, in kube-system) may reach the agent.
+# In: only the ingress controller (Traefik, in kube-system) and Prometheus, which reads
+# /metrics (Lab 10), may reach the agent.
 # Out: nothing. The agent needs no network to answer: its data is in the image. So even a
 # tool tricked into fetching a URL, or a compromised pod, can't send data anywhere.
 # k3s enforces this with its built-in network policy controller. Probes from the node's
@@ -22,6 +23,15 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
+      ports:
+        - port: http
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
       ports:
         - port: http
   egress: []
