@@ -1,0 +1,10 @@
+# The platform team runs the agent. team and cost_center match the tags on the FinOps
+# resources in AWS (CC-1010), so the agent's own cost lands on the same owner in Lab 10.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-platform
+  labels:
+    team: platform
+    cost_center: CC-1010
+    environment: dev

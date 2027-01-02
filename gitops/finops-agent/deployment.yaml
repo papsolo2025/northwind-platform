@@ -1,0 +1,97 @@
+# The FinOps agent: the Lab 3 tools over HTTP, with a token check, limits, metrics and an
+# audit line per call (finops/agent). One replica, because the rate limit is kept per pod.
+# The pod is locked down like the Orders API: not root, no privilege escalation, no Linux
+# capabilities, a read-only file system, no Kubernetes API token.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finops-agent
+  labels:
+    team: platform
+    cost_center: CC-1010
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1        # start the new version first...
+      maxUnavailable: 0  # ...and stop the old one only once the new one is ready
+  selector:
+    matchLabels:
+      app: finops-agent
+  template:
+    metadata:
+      labels:
+        app: finops-agent
+        team: platform
+        cost_center: CC-1010
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001   # lets the agent's user read the mounted token files
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: finops-agent
+          # Built and imported by platform/scripts/lab16-agent.sh. Never pulled: k3d has it
+          # locally. With a registry this would be a digest, signed and checked (Lab 12).
+          image: northwind/finops-agent:0.1.0
+          imagePullPolicy: Never
+          env:
+            - name: AGENT_RATE_PER_MIN
+              value: "60"
+            - name: AGENT_BURST
+              value: "20"
+            - name: AGENT_TOOL_TIMEOUT_S
+              value: "20"
+            - name: AGENT_MAX_ARG_BYTES
+              value: "8192"
+          ports:
+            - name: http
+              containerPort: 8080
+          # Ready only when the data passes its 11 quality checks: no traffic to a pod that
+          # would answer from bad data.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tokens
+              mountPath: /var/run/secrets/finops-agent
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tokens
+          secret:
+            secretName: finops-agent-tokens
+            defaultMode: 0440
+        - name: tmp  # scratch space for DuckDB; the rest of the file system stays read-only
+          emptyDir:
+            sizeLimit: 64Mi

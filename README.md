@@ -110,6 +110,10 @@ Each stage in plain terms, with the technical detail underneath.
 
 The `northwind` Argo CD project limits what Git can deploy: only this repository, only into `team-*` namespaces, and no cluster-wide objects except a team's namespace. The first team app is the checkout team's Orders API (`gitops/orders-api`): two replicas with small requests and limits, health checks, and a locked-down pod (not root, no privilege escalation, no Linux capabilities, a read-only file system), on an image pinned by digest. Its code ships as a ConfigMap, so the lab needs no image registry. Namespaces and pods carry the same `team` and `cost_center` keys as the AWS cost tags, so Kubernetes cost (Lab 10) can sit next to the AWS bill by the same owner. CI renders every app and checks it against the Kubernetes schemas. `bash platform/scripts/lab6-down.sh` deletes the cluster; everything in it comes back from Git.
 
+### The FinOps agent as a service (Lab 16)
+
+The Lab 3 assistant also runs as a shared service in the cluster, the way a platform team runs any internal AI agent (`finops/agent`, `gitops/finops-agent`). The tools are the same; what changes is the transport (MCP over HTTP) and the front door. A caller needs a bearer token, read from a Kubernetes Secret, never from Git; with no token the server refuses to start. Every tool call passes a size cap, a rate limit per caller (20 at once, then 60 a minute) and a 20-second timeout that interrupts the query itself, and then leaves a Prometheus metric and one JSON audit line: who asked, which tool, the arguments, the rows returned, the time taken and the outcome. The pod is ready only when its data passes the 11 quality checks. It runs locked down like the Orders API, and its NetworkPolicy lets in only the ingress controller and lets nothing out, because the data is in the image. Only `/mcp` is published; health and metrics stay inside the cluster. The image is pinned by digest and hash, and its build runs the quality gate, so bad data never becomes an image; CI builds it and smoke-tests it on every pull request. `bash platform/scripts/lab16-agent.sh` builds the image, loads it into k3d and creates the token; `bash platform/scripts/agent-call.sh cost_by_team` calls a tool through the ingress.
+
 ## Delivery and security
 
 - Main is protected: pull requests only, no direct or force pushes (including admins), and all review comments resolved before merging.
@@ -128,7 +132,7 @@ The `northwind` Argo CD project limits what Git can deploy: only this repository
 
 ## How it's tested
 
-214 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+232 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -148,7 +152,8 @@ The `northwind` Argo CD project limits what Git can deploy: only this repository
 | [Routines](finops/tests/test_routines.py) (9) | Daily, weekly and monthly reports carry the right sections and owners; a quiet day opens no issue; a failed gate gives no figures and exits 2 to fail the pipeline; issues open with labels, and a re-run doesn't open a duplicate |
 | [Routines in Athena](finops/tests/test_routines_athena.py) (11) | The job swaps GitHub's OIDC token for the routines role and masks the account ID; outside Actions the usual credentials are used; control totals come from the raw bucket; an Athena failure, or no OIDC permission, gives a "could not reach the data" report with no figures and no account ID, and exits 2; the role grants only Athena, the catalog, reads of the data and Athena's own results, with KMS only through the FinOps key; the GitHub trust rule matches GitHub's ID-based subject for main only, with the IDs kept out of the code |
 | [Custodian and budgets](finops/tests/test_custodian_budget.py) (9) | Every Custodian policy only matches dev and uses a fix the role may make, never a delete; the workflow always dry-runs, from a fully hash-checked install; the report lists findings with a monthly cost estimate and no account ID; a quiet week opens nothing and a re-run doesn't duplicate; a budget over its limit raises a high ticket even on a quiet day, a forecast over it a medium one, one within it a single line; unreadable budgets are noted, not fatal; the routines role may only view budgets |
-| [GitOps](finops/tests/test_gitops.py) (6) | The Orders API answers health, orders and metrics, and stops cleanly within seconds on SIGTERM; every workload is pinned by digest, has requests and limits and probes, runs locked down (not root, no privilege escalation, no capabilities, read-only file system); team namespaces and pods carry the team and cost_center labels; Argo CD may deploy only this repository's main branch into team-* namespaces; the setup script checks Argo CD's checksum before applying it |
+| [GitOps](finops/tests/test_gitops.py) (7) | The Orders API answers health, orders and metrics, and stops cleanly within seconds on SIGTERM, with a 10-second grace period as a cap; every workload is pinned by digest (our own images loaded straight into k3d excepted, only with `imagePullPolicy: Never`), has requests and limits and probes, runs locked down (not root, no privilege escalation, no capabilities, read-only file system); team namespaces and pods carry the team and cost_center labels; Argo CD may deploy only this repository's main branch into team-* namespaces; the setup script checks Argo CD's checksum before applying it |
+| [FinOps agent service](finops/tests/test_agent.py) (17) | Over real HTTP requests: no token or a wrong one gets 401 and no tool runs; the same 21 tools as over stdio; an unknown Host header is refused; the server won't start without tokens or with a short one; each call adds one metric and one JSON audit line with the caller, never the token; a loop of 10 calls gets 3 answers and 7 rate-limit refusals; a slow tool is stopped at its timeout; oversized arguments are refused; health and readiness fail when data is missing; SIGTERM exits 0; the image and its packages are pinned and hashed; the pod is locked down, its token comes from a Secret, its network has no way out and only `/mcp` is published |
 | [Slack and Jira](finops/tests/test_notify.py) (8) | An incident reaches GitHub, Slack and Jira, with the Slack message linking the issue and the ticket due in working days; no duplicate Jira ticket; a project with no due-date field still gets its ticket; a missing setting skips only that destination; a quiet day sends nothing; a failed destination fails the run after the others |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
@@ -168,7 +173,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 214 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 232 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -282,8 +287,9 @@ finops/sql/                 Table definitions, finding queries, reports
 finops/scripts/             Loader, Athena runner, Athena vs DuckDB report, assistant evaluation
 finops/tests/               Tests
 finops/custodian/           Cloud Custodian policies and the dry-run report
-platform/                   k3d cluster config and the Lab 6 setup scripts
-gitops/                     Argo CD root app, project and team apps (Orders API)
+finops/agent/               The assistant as an HTTP service: token check, limits, metrics, audit log, image
+platform/                   k3d cluster config, setup scripts (Lab 6) and agent scripts (Lab 16)
+gitops/                     Argo CD root app, project and team apps (Orders API, FinOps agent)
 docs/results/               Analysis results for each release
 ```
 
@@ -317,6 +323,7 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part 1b: results also go to Slack (#finops) and Jira (tickets with owners and due dates), without duplicates
   - [x] Part 2: routines read Athena through OIDC with a read-only routines role; no stored keys, no third-party action
   - [x] Part 3: cost control plane: the account's AWS budget to a Jira ticket, and a weekly Cloud Custodian dry run that reports and changes nothing
+- [x] Lab 16, part 1: the FinOps agent as a service in the cluster: MCP over HTTP behind a token, rate limits and timeouts, metrics and an audit line per call, no network out, deployed by Argo CD
 
 ## Design decisions
 

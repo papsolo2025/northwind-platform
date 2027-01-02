@@ -22,6 +22,9 @@ spec:
         cost_center: CC-1030
     spec:
       automountServiceAccountToken: false
+      # Wait at most 10 s for a clean exit (default 30). A running pod stops in about a second
+      # (NW-82); this caps the rare pod stopped while still starting, before its handler loads.
+      terminationGracePeriodSeconds: 10
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001

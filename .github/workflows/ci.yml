@@ -157,6 +157,43 @@ jobs:
           -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           gitops/argocd gitops/apps
 
+  # The FinOps agent image (Lab 16): built from the Dockerfile on every pull request (which also
+  # runs the quality gate on the data baked in), then started the way the cluster starts it:
+  # non-root, read-only file system, a token file mounted. The smoke test checks readiness,
+  # a refused call without a token, and one real tool call with it. The token exists only
+  # for this run.
+  agent-image:
+    name: agent image (build and smoke test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: build
+        run: docker build -f finops/agent/Dockerfile -t finops-agent:ci .
+      - name: start it locked down
+        run: |
+          mkdir -m 755 /tmp/tokens
+          (umask 022; openssl rand -hex 32 > /tmp/tokens/ci)
+          docker run -d --name agent -p 8080:8080 --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges -v /tmp/tokens:/var/run/secrets/finops-agent:ro finops-agent:ci
+          for i in $(seq 1 30); do curl -fs localhost:8080/readyz && break; sleep 1; done
+          curl -fs localhost:8080/readyz
+      - name: smoke test
+        run: |
+          H=(-H "Content-Type: application/json" -H "Accept: application/json, text/event-stream")
+          LIST='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+          CALL='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cost_by_team","arguments":{}}}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "${H[@]}" -X POST localhost:8080/mcp -d "$LIST")" = 401
+          curl -fs "${H[@]}" -K <(printf 'header = "Authorization: Bearer %s"\n' "$(cat /tmp/tokens/ci)") \
+            -X POST localhost:8080/mcp -d "$CALL" | grep -q '"isError":false'
+          docker logs agent 2>&1 | grep '"event": "tool_call"' | grep -q '"status": "ok"'
+          echo "agent image OK: ready, 401 without a token, a tool call answered and audited"
+      - name: stops cleanly on SIGTERM
+        run: |
+          docker stop -t 10 agent
+          test "$(docker inspect -f '{{.State.ExitCode}}' agent)" = 0
+
   # Cloud Custodian policies (Lab 11, part 3): validated on every pull request with the same
   # locked install the weekly dry run uses, so a broken policy can't merge. No AWS access.
   custodian:
