@@ -31,6 +31,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- Orders API shutdown (found by the Lab 6 self-heal test, ticket NW-82): scaled-down pods stayed Terminating for about 30 seconds and ended in Error. In a container the app is process 1, and Linux ignores a signal that process 1 has no handler for, so SIGTERM did nothing and Kubernetes force-killed the pod after the grace period, cutting off requests in flight. `app.py` now handles SIGTERM and SIGINT: it stops taking new requests, finishes the ones in flight and exits 0, in under a second. A test sends SIGTERM and checks the clean exit (214 in total; skipped on Windows, where SIGTERM doesn't exist).
 - GitHub OIDC trust (found by the first Athena run of the routines, ticket NW-81): GitHub's token subject now carries the owner's and the repository's numeric IDs (`repo:OWNER@ID/REPO@ID:ref:refs/heads/main`), so the trust rule, which expected `repo:OWNER/REPO:ref:refs/heads/main`, refused every GitHub role, `northwind-github-finops` included. CloudTrail showed the subject GitHub sent. The rule now matches that form, pinned to new variables `github_owner_id` and `github_repo_id` (kept in `terraform.tfvars`), and the plain form, both for main only, with `StringEquals` instead of `StringLike`. One test added (199 in total).
 
 ## [0.3.0] - 2026-12-30

@@ -5,11 +5,17 @@ as a ConfigMap and runs on a pinned Python image. Endpoints:
   GET /healthz   liveness and readiness
   GET /orders    a few sample orders (modelled data)
   GET /metrics   request counts in Prometheus text format, for Labs 9 and 10
+
+In a container the app is process 1, and Linux ignores a signal that process 1 has no handler
+for. So the app handles SIGTERM itself: it stops taking new requests, lets the ones in flight
+finish, and exits 0. Without this, Kubernetes waits out the 30-second grace period and kills it.
 """
 from __future__ import annotations
 
 import json
 import os
+import signal
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -65,8 +71,20 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     port = int(os.environ.get("PORT", "8080"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+
+    def stop(signum, _frame) -> None:
+        print(f"orders-api: {signal.Signals(signum).name} received, finishing requests and stopping", flush=True)
+        # shutdown() waits for serve_forever() to return, so it must run on another thread
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     print(f"orders-api {VERSION} listening on :{port}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    server.serve_forever()
+    server.server_close()  # waits for requests still in flight
+    print("orders-api: stopped", flush=True)
+    sys.exit(0)
 
 
 if __name__ == "__main__":

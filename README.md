@@ -128,7 +128,7 @@ The `northwind` Argo CD project limits what Git can deploy: only this repository
 
 ## How it's tested
 
-213 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+214 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -148,7 +148,7 @@ The `northwind` Argo CD project limits what Git can deploy: only this repository
 | [Routines](finops/tests/test_routines.py) (9) | Daily, weekly and monthly reports carry the right sections and owners; a quiet day opens no issue; a failed gate gives no figures and exits 2 to fail the pipeline; issues open with labels, and a re-run doesn't open a duplicate |
 | [Routines in Athena](finops/tests/test_routines_athena.py) (11) | The job swaps GitHub's OIDC token for the routines role and masks the account ID; outside Actions the usual credentials are used; control totals come from the raw bucket; an Athena failure, or no OIDC permission, gives a "could not reach the data" report with no figures and no account ID, and exits 2; the role grants only Athena, the catalog, reads of the data and Athena's own results, with KMS only through the FinOps key; the GitHub trust rule matches GitHub's ID-based subject for main only, with the IDs kept out of the code |
 | [Custodian and budgets](finops/tests/test_custodian_budget.py) (9) | Every Custodian policy only matches dev and uses a fix the role may make, never a delete; the workflow always dry-runs, from a fully hash-checked install; the report lists findings with a monthly cost estimate and no account ID; a quiet week opens nothing and a re-run doesn't duplicate; a budget over its limit raises a high ticket even on a quiet day, a forecast over it a medium one, one within it a single line; unreadable budgets are noted, not fatal; the routines role may only view budgets |
-| [GitOps](finops/tests/test_gitops.py) (5) | The Orders API answers health, orders and metrics; every workload is pinned by digest, has requests and limits and probes, runs locked down (not root, no privilege escalation, no capabilities, read-only file system); team namespaces and pods carry the team and cost_center labels; Argo CD may deploy only this repository's main branch into team-* namespaces; the setup script checks Argo CD's checksum before applying it |
+| [GitOps](finops/tests/test_gitops.py) (6) | The Orders API answers health, orders and metrics, and stops cleanly within seconds on SIGTERM; every workload is pinned by digest, has requests and limits and probes, runs locked down (not root, no privilege escalation, no capabilities, read-only file system); team namespaces and pods carry the team and cost_center labels; Argo CD may deploy only this repository's main branch into team-* namespaces; the setup script checks Argo CD's checksum before applying it |
 | [Slack and Jira](finops/tests/test_notify.py) (8) | An incident reaches GitHub, Slack and Jira, with the Slack message linking the issue and the ticket due in working days; no duplicate Jira ticket; a project with no due-date field still gets its ticket; a missing setting skips only that destination; a quiet day sends nothing; a failed destination fails the run after the others |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
@@ -168,7 +168,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 213 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 214 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
