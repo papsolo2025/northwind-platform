@@ -104,6 +104,12 @@ Each stage in plain terms, with the technical detail underneath.
 
    One SQL query per finding, each with a test that checks the expected answer.
 
+### GitOps on Kubernetes (Lab 6)
+
+`bash platform/scripts/lab6-up.sh` creates a small Kubernetes cluster inside the codespace (k3d: one control-plane node, one worker), installs Argo CD from its published manifest for one pinned version, checked against its SHA-256, and applies a single "root" application. From then on nothing is applied by hand: Argo CD keeps the cluster equal to `gitops/apps` on main. A merged change is live within about three minutes, something deleted from Git is removed, and a change made by hand in the cluster is put back.
+
+The `northwind` Argo CD project limits what Git can deploy: only this repository, only into `team-*` namespaces, and no cluster-wide objects except a team's namespace. The first team app is the checkout team's Orders API (`gitops/orders-api`): two replicas with small requests and limits, health checks, and a locked-down pod (not root, no privilege escalation, no Linux capabilities, a read-only file system), on an image pinned by digest. Its code ships as a ConfigMap, so the lab needs no image registry. Namespaces and pods carry the same `team` and `cost_center` keys as the AWS cost tags, so Kubernetes cost (Lab 10) can sit next to the AWS bill by the same owner. CI renders every app and checks it against the Kubernetes schemas. `bash platform/scripts/lab6-down.sh` deletes the cluster; everything in it comes back from Git.
+
 ## Delivery and security
 
 - Main is protected: pull requests only, no direct or force pushes (including admins), and all review comments resolved before merging.
@@ -122,7 +128,7 @@ Each stage in plain terms, with the technical detail underneath.
 
 ## How it's tested
 
-208 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
+213 tests run on every pull request, on generated local data, so they need no AWS access. Several exist because a review found a bug, such as the quality gate once passing a missing month.
 
 | Tests | What they prove |
 | --- | --- |
@@ -142,6 +148,7 @@ Each stage in plain terms, with the technical detail underneath.
 | [Routines](finops/tests/test_routines.py) (9) | Daily, weekly and monthly reports carry the right sections and owners; a quiet day opens no issue; a failed gate gives no figures and exits 2 to fail the pipeline; issues open with labels, and a re-run doesn't open a duplicate |
 | [Routines in Athena](finops/tests/test_routines_athena.py) (11) | The job swaps GitHub's OIDC token for the routines role and masks the account ID; outside Actions the usual credentials are used; control totals come from the raw bucket; an Athena failure, or no OIDC permission, gives a "could not reach the data" report with no figures and no account ID, and exits 2; the role grants only Athena, the catalog, reads of the data and Athena's own results, with KMS only through the FinOps key; the GitHub trust rule matches GitHub's ID-based subject for main only, with the IDs kept out of the code |
 | [Custodian and budgets](finops/tests/test_custodian_budget.py) (9) | Every Custodian policy only matches dev and uses a fix the role may make, never a delete; the workflow always dry-runs, from a fully hash-checked install; the report lists findings with a monthly cost estimate and no account ID; a quiet week opens nothing and a re-run doesn't duplicate; a budget over its limit raises a high ticket even on a quiet day, a forecast over it a medium one, one within it a single line; unreadable budgets are noted, not fatal; the routines role may only view budgets |
+| [GitOps](finops/tests/test_gitops.py) (5) | The Orders API answers health, orders and metrics; every workload is pinned by digest, has requests and limits and probes, runs locked down (not root, no privilege escalation, no capabilities, read-only file system); team namespaces and pods carry the team and cost_center labels; Argo CD may deploy only this repository's main branch into team-* namespaces; the setup script checks Argo CD's checksum before applying it |
 | [Slack and Jira](finops/tests/test_notify.py) (8) | An incident reaches GitHub, Slack and Jira, with the Slack message linking the issue and the ticket due in working days; no duplicate Jira ticket; a project with no due-date field still gets its ticket; a missing setting skips only that destination; a quiet day sends nothing; a failed destination fails the run after the others |
 | [Evaluation](finops/tests/test_eval.py) (14) | All 12 questions, 42 checks; every question checks its whole answer; a deliberately wrong figure is caught |
 | [Athena vs DuckDB helpers](finops/tests/test_helpers.py) (5) | Cloud results compare exactly with local results, and real differences are reported |
@@ -161,7 +168,7 @@ python finops/quality/check_quality.py --local data/northwind
 pytest
 ```
 
-Expected: the gate reports 11 passed and 0 failed, and pytest reports 208 passed. The generator uses a fixed seed, so the data is identical on every machine.
+Expected: the gate reports 11 passed and 0 failed, and pytest reports 213 passed. The generator uses a fixed seed, so the data is identical on every machine.
 
 ### Running it in AWS
 
@@ -274,6 +281,9 @@ finops/assistant/           FinOps assistant: MCP server and its read-only tools
 finops/sql/                 Table definitions, finding queries, reports
 finops/scripts/             Loader, Athena runner, Athena vs DuckDB report, assistant evaluation
 finops/tests/               Tests
+finops/custodian/           Cloud Custodian policies and the dry-run report
+platform/                   k3d cluster config and the Lab 6 setup scripts
+gitops/                     Argo CD root app, project and team apps (Orders API)
 docs/results/               Analysis results for each release
 ```
 
@@ -301,6 +311,7 @@ The project has two phases. Phase 1, the programme design, is complete: I mapped
   - [x] Part c+: project-finance metrics: year-end outlook (EAC, VAC, TCPI), benefit-cost ratio, budget reserve, Pareto analysis, and a decision tree (EMV) for Savings Plans
   - [x] Part d: commitments: RI, Savings Plan and Azure Reservation utilization, coverage by family, renewals; the bill gains compute families, a product tag and Amazon Bedrock lines, with every total unchanged
   - [x] Part e: anomaly alerts: control charts, incidents routed by team, false-alarm controls, a driver check against orders, Datadog event payloads
+- [x] Lab 6: GitOps: a k3d cluster in the codespace, Argo CD deploying team apps from this repository's main branch, the Orders API as the first app
 - [x] Lab 11: automated daily, weekly and monthly cost routines
   - [x] Part 1: scheduled routines in GitHub Actions on generated data, results as GitHub issues with owners; the quality gate runs first and a failure posts no figures
   - [x] Part 1b: results also go to Slack (#finops) and Jira (tickets with owners and due dates), without duplicates

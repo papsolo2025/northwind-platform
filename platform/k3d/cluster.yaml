@@ -1,0 +1,14 @@
+# Lab 6: a small Kubernetes cluster that runs inside Docker in the codespace (k3d).
+# One control-plane node and one worker. Traefik, which k3s ships with, is the ingress, and the
+# cluster's port 80 is published on the codespace's port 8080 (http://orders.localhost:8080).
+# Create: platform/scripts/lab6-up.sh. Delete: platform/scripts/lab6-down.sh.
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: northwind
+servers: 1
+agents: 1
+ports:
+  - port: 8080:80
+    nodeFilters:
+      - loadbalancer

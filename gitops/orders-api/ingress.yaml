@@ -1,0 +1,17 @@
+# Traefik (built into k3s) routes http://orders.localhost:8080 to the service.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: orders-api
+spec:
+  rules:
+    - host: orders.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: orders-api
+                port:
+                  name: http

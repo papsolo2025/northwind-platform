@@ -126,6 +126,37 @@ jobs:
       - name: policy check on every Terraform file
         run: conftest test --parser hcl2 --combine --policy policy --data policy/guardrails.yaml $(git ls-files '*.tf')
 
+  # Kubernetes manifests (Lab 6): every app in gitops/ is rendered with kustomize and checked
+  # against the Kubernetes schemas; the Argo CD objects against their CRD schemas. kubeconform
+  # is pinned and checksum-verified, the same version as the codespace's.
+  kubernetes:
+    name: kubernetes (kubeconform)
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFORM_VERSION: 0.6.7
+      KUBECONFORM_SHA256: 95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install kubeconform (pinned, checksum verified)
+        run: |
+          curl -fsSL -o /tmp/kc.tgz "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  /tmp/kc.tgz" | sha256sum -c -
+          tar -xzf /tmp/kc.tgz -C /tmp kubeconform
+          sudo install /tmp/kubeconform /usr/local/bin/kubeconform
+      - name: team apps (rendered with kustomize)
+        run: |
+          for app in $(dirname $(git ls-files 'gitops/*/kustomization.yaml')); do
+            echo "== $app"
+            kubectl kustomize "$app" | kubeconform -strict -summary -
+          done
+      - name: Argo CD applications and project
+        run: >
+          kubeconform -strict -summary -schema-location default
+          -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          gitops/argocd gitops/apps
+
   # Cloud Custodian policies (Lab 11, part 3): validated on every pull request with the same
   # locked install the weekly dry run uses, so a broken policy can't merge. No AWS access.
   custodian:
