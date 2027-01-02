@@ -77,9 +77,11 @@ def render(rows: list[dict], window: str, aggregate: str) -> str:
 
 
 def fetch(url: str, window: str, aggregate: str) -> dict:
-    """Ask OpenCost. /allocation is the current endpoint; older releases only have /allocation/compute."""
-    params = f"window={window}&aggregate={aggregate}&accumulate=true&idle=true"
-    for path in ("/allocation", "/allocation/compute"):
+    """Ask OpenCost's allocation API. includeIdle adds the __idle__ line: node capacity that no pod
+    requested. (The parameter name is from OpenCost's source, pkg/costmodel/aggregation.go; an
+    unknown parameter such as idle=true is silently ignored, so the name matters.)"""
+    params = f"window={window}&aggregate={aggregate}&accumulate=true&includeIdle=true"
+    for path in ("/allocation/compute", "/allocation"):
         try:
             with urllib.request.urlopen(f"{url.rstrip('/')}{path}?{params}", timeout=60) as r:  # noqa: S310
                 return json.load(r)
